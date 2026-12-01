@@ -8,49 +8,19 @@
 [![Documentation](https://img.shields.io/badge/docs-online-blue)](https://wrangler.kaufmann.dev/docs/introduction)
 [![GitHub Releases](https://img.shields.io/badge/releases-GitHub-blue)](https://github.com/kaufmann-dev/git-wrangler/releases)
 
-**Git operations, orchestrated at scale.**
+[Installation](#installation) · [Quick Start](#quick-start) · [Commands](#commands) ·
+[AI Commits](#ai-commits) · [Safety](#safety) · [Development](#development)
 
-Cross-platform Go CLI for coordinating dozens of Git repositories in parallel, eliminating the manual overhead of managing large developer workspaces.
+Run Git commands across all your repositories at once. Git Wrangler finds every repository below the
+current directory and works on them in parallel.
 
----
+- **Many repositories:** status, pull, push, commit, and more with one command
+- **AI commits:** Conventional Commit messages from your diffs
+- **History rewrites:** authors, dates, messages, and secrets, with confirmation
+- **GitHub:** clone and rename repositories through `gh`
+- **Single binary:** macOS, Linux, and Windows
 
-## Navigation
-
-- [Why Git Wrangler?](#why-git-wrangler)
-- [Installation & Maintenance](#installation--maintenance)
-- [Quick Start](#quick-start)
-- [Commands](#commands)
-- [AI-Powered Workflows](#ai-powered-workflows)
-- [Safety & Guardrails](#safety--guardrails)
-- [Runtime Dependencies](#runtime-dependencies)
-- [Shell Completions](#shell-completions)
-- [Development](#development)
-
-## Why Git Wrangler?
-
-Managing many related Git repositories by hand is repetitive, slow, and easy to
-mess up. Git Wrangler turns that workspace into one coordinated unit.
-
-It finds repositories below your current directory and runs Git workflows across
-them in one pass, with parallel execution, stable output, and safe defaults.
-Use `--repo PATH` on repository commands when you want to target exactly one
-repository instead of discovering everything below the current directory.
-Remote-aware commands such as `status`, `info`, `review`, and history rewrite
-planning refresh `origin` by default before inspecting remote-tracking refs.
-Use `--no-fetch` on those commands for offline or local-only runs.
-
-### What it gives you
-
-- **One command, many repositories** — run common Git workflows across every repo.
-- **Parallel execution, stable output** — fast runs without chaotic terminal output.
-- **AI-assisted commits** — generate Conventional Commit messages from diffs.
-- **Safer history rewrites** — rewrite metadata or remove secrets with confirmations.
-- **GitHub workflows** — clone, rename, and manage repositories through `gh`.
-- **Single binary** — portable Go executable; GitHub and history workflows use standard tools like `gh` and `git-filter-repo`.
-
-## Installation & Maintenance
-
-### Install
+## Installation
 
 ```bash
 # macOS & Linux
@@ -61,36 +31,34 @@ scoop bucket add kaufmann-dev https://github.com/kaufmann-dev/scoop-bucket.git
 scoop install kaufmann-dev/git-wrangler
 ```
 
-> [!TIP]
-> You can also install manually by downloading a standalone binary from
-> [GitHub Releases](https://github.com/kaufmann-dev/git-wrangler/releases),
-> extracting it, and adding it to your `PATH`.
-> You will need to manually install runtime dependencies and set up shell
-> completions, as these are not automatically handled like with Scoop or Homebrew
-> (see [Runtime Dependencies](#runtime-dependencies) and [Shell Completions](#shell-completions)).
+| Action    | Homebrew                                                          | Scoop                                                               |
+| --------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Update    | `brew update`, then `brew upgrade git-wrangler`                   | `scoop update`, then `scoop update git-wrangler`                    |
+| Uninstall | `brew uninstall git-wrangler`, then `brew untap kaufmann-dev/tap` | `scoop uninstall git-wrangler`, then `scoop bucket rm kaufmann-dev` |
 
-### Update
+Or download a binary from [GitHub Releases](https://github.com/kaufmann-dev/git-wrangler/releases),
+add it to your `PATH`, and install the dependencies and shell completions yourself.
 
-```bash
-# Homebrew
-brew update
-brew upgrade git-wrangler
+| Tool              | Required for                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `git`             | All repository operations (required).                                                                                                |
+| `gh`              | GitHub operations: `clone`, `rename-repo`.                                                                                           |
+| `git-filter-repo` | History rewrites: `remove-secrets`, `rewrite-authors`, `rewrite-coauthors`, `rewrite-commits`, `rewrite-dates`, and `rewrite-hours`. |
 
-# Scoop
-scoop update
-scoop update git-wrangler
-```
-
-### Uninstall
+Shell completions for manual installs:
 
 ```bash
-# Homebrew
-brew uninstall git-wrangler
-brew untap kaufmann-dev/tap
+# Bash
+git-wrangler completion bash > /etc/bash_completion.d/git-wrangler
 
-# Scoop
-scoop uninstall git-wrangler
-scoop bucket rm kaufmann-dev
+# Zsh
+git-wrangler completion zsh > "${fpath[1]}/_git-wrangler"
+
+# Fish
+git-wrangler completion fish > ~/.config/fish/completions/git-wrangler.fish
+
+# PowerShell
+git-wrangler completion powershell > git-wrangler.ps1
 ```
 
 ## Quick Start
@@ -105,42 +73,25 @@ git-wrangler doctor
 # 3. Check state across all repos in the current directory
 git-wrangler status
 
-# 4. See the full command list to decide what to do next
+# 4. See the full command list
 git-wrangler help
 ```
 
-Most repository workflow commands support `--guided` to collect their
-command-specific options interactively before execution:
+| Option        | What it does                                                       |
+| ------------- | ------------------------------------------------------------------ |
+| `--repo PATH` | Work on exactly one repository                                     |
+| `--guided`    | Ask for the command's options before it runs                       |
+| `--no-fetch`  | Do not refresh `origin` first, for example offline                 |
+| `--json`      | Machine-readable output for `status`, `info`, `review`, and others |
+| `--yes`, `-y` | Skip confirmations                                                 |
 
-```bash
-git-wrangler push --guided
-git-wrangler rewrite-dates --guided
-```
+Without a keyring, set the credentials as environment variables instead:
 
-Guided setup requires both stdin and stderr to be terminals, prints the selected
-configuration to stderr, and cannot be combined with `--json`. Missing required
-values are prompted for in a terminal and fail in noninteractive runs. Visible
-and hidden prompts support cursor-aware editing without retaining cross-prompt
-history; hidden values remain unrendered.
-Pressing `Ctrl+C` or sending EOF with `Ctrl+D` cancels any active prompt
-immediately, stops the command before further work, and exits nonzero.
-
-On browserless machines, `init` prints the GitHub device code and verification
-URL so authorization can be completed in a browser on another device. On
-machines without an available keyring, configure credentials through environment
-variables before running Git Wrangler:
-
-```bash
-export GIT_WRANGLER_GITHUB_TOKEN=...
-export GIT_WRANGLER_AI_API_KEY=...
-
-# OpenAI API keys may also use the provider-specific fallback:
-export OPENAI_API_KEY=...
-```
-
-Git Wrangler does not resolve GitHub credentials from an inbound `GH_TOKEN`.
-It sets `GH_TOKEN` only when passing its own resolved credential to child `gh`
-processes.
+| Variable                    | Used for                                         |
+| --------------------------- | ------------------------------------------------ |
+| `GIT_WRANGLER_GITHUB_TOKEN` | GitHub; an existing `GH_TOKEN` is ignored        |
+| `GIT_WRANGLER_AI_API_KEY`   | AI commands                                      |
+| `OPENAI_API_KEY`            | AI commands with OpenAI, if the above is not set |
 
 ## Commands
 
@@ -193,25 +144,28 @@ processes.
 | [`completion`](https://wrangler.kaufmann.dev/docs/completion) | Generate shell completion scripts.                  |
 | [`help`](https://wrangler.kaufmann.dev/docs/help)             | Show help for Git Wrangler or a specific command.   |
 
-## AI-Powered Workflows
+## AI Commits
 
-`commit` and `rewrite-commits` use any OpenAI-compatible chat completions
-API to generate Conventional Commit messages from your diffs.
+`commit` and `rewrite-commits` work with any OpenAI-compatible API:
 
-AI context stays privacy-first: Git Wrangler sends file paths, stats, a compact
-change summary, and redacted diff snippets, but not old commit messages. For
-large or cross-cutting changes, use `--body` for rationale and prefer a stronger
-model when a cheap/fast model still produces file-level summaries. Context is
-collected and packed automatically with internal bounds.
+```bash
+git-wrangler config set ai.base-url https://api.openai.com/v1
+git-wrangler config set ai.model <model>
+git-wrangler config set ai.api-key                        # asks for the key
 
-Coauthors stay local. Repeat `commit --coauthor "Name <email>"` to append
-validated `Co-authored-by` trailers to every generated commit; those identities
-are never included in AI requests. `rewrite-commits` preserves the complete
-existing Git trailer block by default, including non-coauthor attestations and
-folded values. Use `--remove-coauthors` only when rewritten commits should drop
-their coauthor trailers.
+# Optional gateway headers
+git-wrangler config set ai.headers.X-Project-ID <value>
+git-wrangler config set ai.headers.api-key                # asks for the value
+```
 
-For history-only coauthor maintenance, use the dedicated local workflow:
+| Topic       | Details                                                                            |
+| ----------- | ---------------------------------------------------------------------------------- |
+| Sent        | File paths, stats, a change summary, and redacted diff snippets                    |
+| Never sent  | Old commit messages and coauthors                                                  |
+| Coauthors   | Add with `commit --coauthor "Name <email>"`; `rewrite-commits` keeps existing ones |
+| Large diffs | Use `--body` for a reason, and a stronger model if messages are too generic        |
+
+Edit coauthors in existing history, without AI:
 
 ```bash
 git-wrangler rewrite-coauthors add --coauthor "Jane Doe <jane@example.com>"
@@ -220,117 +174,27 @@ git-wrangler rewrite-coauthors remove --email former@example.com
 git-wrangler rewrite-coauthors remove --trailer Claude-Session
 ```
 
-```bash
-# Set up credentials
-git-wrangler init
+## Safety
 
-# Or configure directly
-git-wrangler config set ai.base-url https://api.openai.com/v1
-git-wrangler config set ai.model gpt-4o
-git-wrangler config set ai.api-key
-
-# Optional gateway headers
-git-wrangler config set ai.headers.X-Project-ID corp-dev-99
-git-wrangler config set ai.headers.api-key
-```
-
-## Safety & Guardrails
-
-Git Wrangler is built for bulk Git operations, where small mistakes can affect
-many repositories at once. Destructive actions are therefore explicit, guarded,
-and designed to fail safely.
-
-- **Privacy by default** — AI commands redact diff content before sending it to
-  the API, including sensitive file contents and common secret patterns. Old
-  commit messages are not sent as context.
-- **AI confirmation before staging** — `commit` prepares context with a
-  temporary index and stages the real index only after valid AI messages are
-  available.
-- **Confirmation before mutation** — history rewrite commands ask before making
-  destructive changes. Noninteractive runs that reach a confirmation fail with
-  guidance to pass `--yes`. Use `--yes` or `-y` only for intentional
-  noninteractive runs; they skip confirmations but never fill required values.
-- **Safer force pushes** — `push --force` uses `--force-with-lease`. Raw force
-  push requires the separate `--force-unsafe` flag.
-- **Fail-safe bulk runs** — per-repository failures do not stop the whole run.
-  Git Wrangler reports all failures and exits nonzero if anything failed.
-- **Fresh remote-tracking refs** — remote-aware reports and history rewrite
-  planning run `git fetch --prune origin` by default, with `--no-fetch` for
-  explicit offline/local-only runs.
-- **Origin preservation** — history rewrite commands that use `git-filter-repo`
-  restore the `origin` remote after it is removed.
-- **Shared rewrite rollback** — `rewrite-authors`, `rewrite-coauthors`,
-  `rewrite-commits`, `rewrite-dates`, and `rewrite-hours` share one cumulative baseline under
-  `.git/git-wrangler/baseline/`. Use `rollback-rewrites` instead of the removed
-  `rewrite-dates --rollback`; it restores all baselined rewrites together while
-  preserving commits created between rewrite runs.
-- **Secret-removal boundary** — `remove-secrets` clears the shared rewrite
-  baseline before mutation and creates no replacement baseline, so rollbacks
-  never cross a secret-removal rewrite.
-- **Warnings on stderr** — destructive operations warn clearly without polluting
-  normal command output.
-
-## Runtime Dependencies
-
-| Tool              | Required for                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `git`             | All repository operations (required).                                                                                                |
-| `gh`              | GitHub operations: `clone`, `rename-repo`.                                                                                           |
-| `git-filter-repo` | History rewrites: `remove-secrets`, `rewrite-authors`, `rewrite-coauthors`, `rewrite-commits`, `rewrite-dates`, and `rewrite-hours`. |
-
-Run `git-wrangler doctor` to check what's available on your system.
-
-## Shell Completions
-
-Homebrew and Scoop install completions automatically. For manual installs:
-
-```bash
-# Bash
-git-wrangler completion bash > /etc/bash_completion.d/git-wrangler
-
-# Zsh
-git-wrangler completion zsh > "${fpath[1]}/_git-wrangler"
-
-# Fish
-git-wrangler completion fish > ~/.config/fish/completions/git-wrangler.fish
-
-# PowerShell
-git-wrangler completion powershell > git-wrangler.ps1
-```
+| Topic            | What happens                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| Confirmation     | Destructive commands ask first; without a terminal they fail unless you pass `--yes`   |
+| Secrets          | Sensitive files and common secret patterns are redacted before anything goes to the AI |
+| Commits          | Files are staged only after valid AI messages are available                            |
+| Force push       | `push --force` uses `--force-with-lease`; a raw force push needs `--force-unsafe`      |
+| Failures         | One failing repository does not stop the others; the run still exits with an error     |
+| Undo             | `rollback-rewrites` undoes all history rewrites and keeps commits made in between      |
+| `remove-secrets` | Cannot be rolled back and clears the rollback data of earlier rewrites                 |
 
 ## Development
 
-Install the local development build without using Homebrew:
+Install a local build and run the checks:
 
 ```bash
 scripts/install-dev
-```
-
-The script installs `git-wrangler` with `go install`, defaults `GOBIN` to
-`~/.local/bin`, and writes bash completion to
-`${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/git-wrangler`.
-It does not edit shell startup files. Put the binary directory before Homebrew
-on your `PATH`:
-
-```bash
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-New bash sessions should load completion automatically when `bash-completion`
-is installed and loaded. To enable completion in the current shell immediately,
-source the file printed by `scripts/install-dev`.
-
-Run local checks before opening changes:
-
-```bash
 scripts/test
 scripts/check
 ```
 
-After making changes, run the script again and test the command normally:
-
-```bash
-scripts/install-dev
-git-wrangler version
-scripts/test
-```
+Put `~/.local/bin` before Homebrew on your `PATH`. Architecture and conventions are in
+[AGENTS.md](AGENTS.md).

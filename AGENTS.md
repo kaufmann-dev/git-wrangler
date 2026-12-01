@@ -105,6 +105,8 @@ goreleaser check
 git diff --check
 ```
 
+`scripts/install-dev` runs `go install` into `GOBIN` (default `~/.local/bin`) and writes bash completion to `${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/git-wrangler`. It does not edit shell startup files. Rerun it after changes to try the command.
+
 `scripts/check` wraps `git diff --check`, Go tests, vet, and optional GoReleaser v2 checks. `scripts/test` runs `go test ./...`. `scripts/bench` builds a temporary CLI binary and times read-only status checks against temporary repositories.
 
 CI owns slower checks: `go test -race ./...`, `govulncheck ./...`, `goreleaser release --snapshot --clean`, release archive/completion/package smoke checks, and `git diff --check`.
