@@ -587,6 +587,8 @@ func TestRewriteAuthorsRunsFilterRepoConcurrentlyAndPreservesOutputOrder(t *test
 				return hash + "\n", "", nil
 			case joined == "git for-each-ref --format=%(refname)%00%(objectname) refs/heads":
 				return "refs/heads/main\x00" + hash + "\n", "", nil
+			case joined == "git status --porcelain --untracked-files=no":
+				return "", "", nil
 			case strings.HasPrefix(joined, "git log --topo-order --reverse --format="):
 				return fakeRewriteAuthorLog(hash), "", nil
 			case strings.HasPrefix(joined, "git update-ref refs/git-wrangler/baseline-capture/"):

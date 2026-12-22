@@ -149,6 +149,9 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Removing secrets", len(applies)), func(apply secretApply) (string, string) {
 		return apply.repo.display, apply.repo.display
 	}, func(apply secretApply) secretApplyResult {
+		if err := a.git.RequireNoTrackedChanges(a.ctx, apply.repo.dir); err != nil {
+			return secretApplyResult{apply: apply, err: err}
+		}
 		if err := clearManagedRewriteMetadata(a, apply.repo.dir, apply.repo.gitDir); err != nil {
 			return secretApplyResult{apply: apply, err: err}
 		}

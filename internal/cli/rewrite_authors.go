@@ -135,6 +135,9 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Rewriting authors", len(applies)), func(apply authorApply) (string, string) {
 		return apply.repo.display, apply.repo.display
 	}, func(apply authorApply) authorApplyResult {
+		if err := a.git.RequireNoTrackedChanges(a.ctx, apply.repo.dir); err != nil {
+			return authorApplyResult{apply: apply, err: err}
+		}
 		if err := captureRewriteBaselineForHashes(a, apply.repo, apply.hashes); err != nil {
 			return authorApplyResult{apply: apply, err: err}
 		}

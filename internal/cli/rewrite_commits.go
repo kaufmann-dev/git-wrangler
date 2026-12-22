@@ -235,6 +235,9 @@ func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string) int {
 	results := parallelItemsWithWorkersProgress(a.ctx, plan.Repos, gitMutationWorkerCount(len(plan.Repos)), progress, func(repoPlan ai.RepoPlan) (string, string) {
 		return repoPlan.Name, repoPlan.Name
 	}, func(repoPlan ai.RepoPlan) aiApplyResult {
+		if err := a.git.RequireNoTrackedChanges(a.ctx, repoPlan.Dir); err != nil {
+			return aiApplyResult{plan: repoPlan, err: err}
+		}
 		if err := captureRewriteBaselineForHashes(a, repo{dir: repoPlan.Dir, gitDir: repoPlan.GitDir, display: repoPlan.Name}, repoPlan.ChangedHashes); err != nil {
 			return aiApplyResult{plan: repoPlan, err: err}
 		}

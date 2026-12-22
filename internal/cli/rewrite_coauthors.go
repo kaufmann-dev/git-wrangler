@@ -255,6 +255,9 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Rewriting coauthors", len(applies)), func(apply coauthorApply) (string, string) {
 		return apply.repo.display, apply.repo.display
 	}, func(apply coauthorApply) coauthorApplyResult {
+		if err := a.git.RequireNoTrackedChanges(a.ctx, apply.repo.dir); err != nil {
+			return coauthorApplyResult{apply: apply, err: err}
+		}
 		hashes := make([]string, 0, len(apply.mappings))
 		for _, mapping := range apply.mappings {
 			hashes = append(hashes, mapping.hash)

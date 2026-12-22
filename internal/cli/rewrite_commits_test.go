@@ -103,6 +103,8 @@ func TestApplyAIPlanRunsFilterRepoInParallelWithOrderedOutput(t *testing.T) {
 	runner := fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch {
+		case joined == "git status --porcelain --untracked-files=no":
+			return "", "", nil
 		case joined == "git remote get-url origin":
 			return "https://example.test/" + dir + ".git\n", "", nil
 		case strings.HasPrefix(joined, "git-filter-repo --partial --commit-callback"):
@@ -150,6 +152,9 @@ func TestApplyAIPlanReportsUnderlyingErrorWhenOutputIsEmpty(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	runner := fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
+		if joined == "git status --porcelain --untracked-files=no" {
+			return "", "", nil
+		}
 		if strings.HasPrefix(joined, "git update-ref refs/git-wrangler/baseline-capture/") {
 			return "", "", errors.New("update-ref failed")
 		}

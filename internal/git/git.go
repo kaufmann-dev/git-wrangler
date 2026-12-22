@@ -84,6 +84,19 @@ func (c Client) StatusPorcelain(ctx context.Context, dir string) (string, error)
 	return c.Stdout(ctx, dir, nil, "status", "--porcelain")
 }
 
+// RequireNoTrackedChanges guards history rewrites: git-filter-repo ends with
+// git reset --hard, which discards uncommitted changes to tracked files.
+func (c Client) RequireNoTrackedChanges(ctx context.Context, dir string) error {
+	out, err := c.Stdout(ctx, dir, nil, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return fmt.Errorf("could not check for uncommitted changes: %w", err)
+	}
+	if strings.TrimSpace(out) != "" {
+		return errors.New("uncommitted changes would be lost; commit or stash them first")
+	}
+	return nil
+}
+
 func (c Client) StatusPorcelainBranch(ctx context.Context, dir string) (string, error) {
 	return c.Stdout(ctx, dir, nil, "status", "--porcelain=v2", "--branch")
 }

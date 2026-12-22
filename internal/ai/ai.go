@@ -403,6 +403,11 @@ func collectRepoItems(ctx context.Context, repoIndex int, repo Repository, gitCl
 			Context:    contextText,
 		})
 	}
+	if len(items) > 0 {
+		if err := gitClient.RequireNoTrackedChanges(ctx, repo.Dir); err != nil {
+			return nil, stats, fmt.Errorf("%s: %w", repo.Name, err)
+		}
+	}
 	return items, stats, nil
 }
 

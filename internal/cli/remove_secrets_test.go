@@ -35,6 +35,8 @@ func TestRemoveSecretsUsesConfiguredPathGlobs(t *testing.T) {
 			case strings.HasPrefix(joined, "git log --all --format= --name-only -- "):
 				scanArgs = append([]string{}, args...)
 				return ".env\nprivate/key.json\n", "", nil
+			case joined == "git status --porcelain --untracked-files=no":
+				return "", "", nil
 			case strings.HasPrefix(joined, "git update-ref -d "):
 				return "", "", nil
 			case strings.HasPrefix(joined, "git for-each-ref --format=%(refname) "):
