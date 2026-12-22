@@ -65,6 +65,9 @@ func (c Client) CompareOrigin(ctx context.Context, dir string) (Comparison, erro
 			return result, e
 		}
 		result.State = "unpublished"
+		if c.RemoteURL(ctx, dir, "origin") == "" {
+			result.State = "no remote"
+		}
 		result.Method = "empty tree"
 		result.Ahead = number(n)
 		result.Behind = number(0)

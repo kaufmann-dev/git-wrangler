@@ -13,10 +13,12 @@ func refreshOrigin(a *app, repos []repo) []originRefreshResult {
 	})
 }
 
-func refreshFailuresByDir(results []originRefreshResult) map[string]originRefreshResult {
+// refreshFailuresByDir leaves out repositories without an origin: there is
+// nothing to refresh, and the reports show them as having no remote.
+func refreshFailuresByDir(a *app, results []originRefreshResult) map[string]originRefreshResult {
 	failures := map[string]originRefreshResult{}
 	for _, result := range results {
-		if result.err != nil {
+		if result.err != nil && originURL(a, result.repo.dir) != "" {
 			failures[result.repo.dir] = result
 		}
 	}

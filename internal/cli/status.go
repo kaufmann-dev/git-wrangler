@@ -40,7 +40,7 @@ func runStatus(a *app, cmd *cobra.Command, args []string) int {
 	}
 	fetchFailures := map[string]originRefreshResult{}
 	if !opts.fetch.noFetch {
-		fetchFailures = refreshFailuresByDir(refreshOrigin(a, repos))
+		fetchFailures = refreshFailuresByDir(a, refreshOrigin(a, repos))
 		if interrupted(a) {
 			return 1
 		}
@@ -117,7 +117,7 @@ func runStatusJSON(a *app, opts statusOptions) int {
 	}
 	fetchFailures := map[string]originRefreshResult{}
 	if !opts.fetch.noFetch {
-		fetchFailures = refreshFailuresByDir(refreshOrigin(a, repos))
+		fetchFailures = refreshFailuresByDir(a, refreshOrigin(a, repos))
 		if a.ctx.Err() != nil {
 			return writeJSONStatus(a, map[string]any{
 				"ok":      false,

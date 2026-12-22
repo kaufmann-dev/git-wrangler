@@ -9,6 +9,7 @@ import (
 	"github.com/kaufmann-dev/git-wrangler/internal/ui"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,7 @@ func TestReviewLocalChangesJSON(t *testing.T) {
 func TestReviewRetainsLocalFilesOnFetchFailure(t *testing.T) {
 	dir := t.TempDir()
 	runGitForTest(t, dir, "init", "-b", "main")
+	runGitForTest(t, dir, "remote", "add", "origin", filepath.Join(dir, "missing.git"))
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("hello\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -135,5 +137,19 @@ func TestRenderReviewSectionColors(t *testing.T) {
 		"    <y>Edited</>  a.go |   3 <g>++</><r>-</>\n"
 	if out.String() != want {
 		t.Fatalf("got %q, want %q", out.String(), want)
+	}
+}
+
+func TestReportsAcceptRepositoriesWithoutOrigin(t *testing.T) {
+	repoDir := newRewriteSafetyRepoForTest(t)
+	commitFileForTest(t, repoDir, "a.txt", "a\n")
+	for _, command := range []string{"status", "info", "review"} {
+		stdout, stderr, err := runRealCLIForTest([]string{command, "--repo", repoDir})
+		if err != nil {
+			t.Fatalf("%s failed: %v\nstdout:\n%s\nstderr:\n%s", command, err, stdout, stderr)
+		}
+		if !strings.Contains(stdout, "no remote") || strings.Contains(stdout+stderr, "ERROR") {
+			t.Fatalf("%s did not report a missing remote:\nstdout:\n%s\nstderr:\n%s", command, stdout, stderr)
+		}
 	}
 }

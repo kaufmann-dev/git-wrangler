@@ -44,6 +44,10 @@ func TestOriginComparisonAndReview(t *testing.T) {
 	writeReviewFile(t, dir, "file", "one\n")
 	testGit(t, dir, "add", ".")
 	testGit(t, dir, "commit", "-m", "initial")
+	if r := compare(); r.State != "no remote" || *r.Ahead != 1 {
+		t.Fatal(r)
+	}
+	testGit(t, dir, "remote", "add", "origin", "https://example.test/repo.git")
 	if r := compare(); r.State != "unpublished" || *r.Ahead != 1 {
 		t.Fatal(r)
 	}
@@ -160,6 +164,7 @@ func TestReviewDivergenceRevertsAndUnpublishedSnapshot(t *testing.T) {
 	if e != nil || len(files) != 0 {
 		t.Fatalf("%+v %v", files, e)
 	}
+	testGit(t, dir, "remote", "add", "origin", "https://example.test/repo.git")
 	testGit(t, dir, "checkout", "-b", "new-branch")
 	r, e = c.CompareOrigin(ctx, dir)
 	if e != nil || r.State != "unpublished" || *r.Ahead != 3 {

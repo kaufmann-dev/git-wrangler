@@ -53,7 +53,7 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 	}
 	failures := map[string]originRefreshResult{}
 	if !opts.fetch.noFetch {
-		failures = refreshFailuresByDir(refreshOrigin(a, repos))
+		failures = refreshFailuresByDir(a, refreshOrigin(a, repos))
 	}
 	if a.ctx.Err() != nil {
 		if !opts.json.enabled {
@@ -132,11 +132,16 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 		if r.Unpushed == nil {
 			fmt.Fprintf(a.stdout, "  %sUnpushed: unavailable (%s)%s\n", a.ui.Muted, r.Comparison.State, a.ui.Reset)
 		} else if r.Comparison.Ahead != nil && *r.Comparison.Ahead > 0 {
-			label := fmt.Sprintf("Unpushed — %d %s → %s", *r.Comparison.Ahead, plural(*r.Comparison.Ahead, "commit", "commits"), reviewPath(r.Comparison.Target))
-			if r.Comparison.State == "unpublished" {
-				label += " (new branch on origin; full snapshot)"
-			} else if r.Comparison.Method != "merge base" {
-				label += " (" + r.Comparison.Method + ")"
+			label := fmt.Sprintf("Unpushed — %d %s", *r.Comparison.Ahead, plural(*r.Comparison.Ahead, "commit", "commits"))
+			if r.Comparison.State == "no remote" {
+				label += " (no remote; full snapshot)"
+			} else {
+				label += " → " + reviewPath(r.Comparison.Target)
+				if r.Comparison.State == "unpublished" {
+					label += " (new branch on origin; full snapshot)"
+				} else if r.Comparison.Method != "merge base" {
+					label += " (" + r.Comparison.Method + ")"
+				}
 			}
 			renderReviewSection(a, label, r.Unpushed, true)
 		}

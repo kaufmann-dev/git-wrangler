@@ -37,7 +37,7 @@ func TestStatusRow(t *testing.T) {
 # branch.head main
 `,
 			expectedState:    "clean",
-			expectedTracking: "new branch on origin",
+			expectedTracking: "no remote",
 			expectedDirty:    0,
 			expectedBehind:   0,
 			expectedNoRemote: 1,

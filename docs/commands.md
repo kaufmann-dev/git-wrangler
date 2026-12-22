@@ -168,7 +168,7 @@ The built-in auto-refresh used by reporting and history rewrite commands is sepa
 
 ### `status`
 
-`status` refreshes `origin` before checking clean/dirty and ahead/behind state against `origin/<current branch>`, independent of configured upstream. With `--no-fetch`, it uses existing local remote-tracking refs. Fetch failures are per-repository failures: human output continues to inspect other repositories, and JSON output includes failure rows without stderr output.
+`status` refreshes `origin` before checking clean/dirty and ahead/behind state against `origin/<current branch>`, independent of configured upstream. With `--no-fetch`, it uses existing local remote-tracking refs. Repositories without `origin` are not failures; `status`, `info`, and `review` report them as `no remote`. Fetch failures are per-repository failures: human output continues to inspect other repositories, and JSON output includes failure rows without stderr output.
 
 ### `activity`
 

@@ -136,6 +136,9 @@ func TestRemoteAwareJSONFetchFailureRowsAreSilent(t *testing.T) {
 					if joined == "fetch --prune origin" {
 						return "", "offline", errors.New("fetch failed")
 					}
+					if joined == "remote get-url origin" {
+						return "https://example.test/repo.git\n", "", nil
+					}
 					inspected = true
 					return remoteAwareCommandOutput(joined)
 				},
