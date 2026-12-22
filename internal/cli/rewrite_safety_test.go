@@ -82,7 +82,7 @@ func TestHistoryRewritesKeepUncommittedChanges(t *testing.T) {
 func TestRemoveSecretsPurgesEveryListedFile(t *testing.T) {
 	repoDir := newRewriteSafetyRepoForTest(t)
 	runGitForTest(t, repoDir, "remote", "add", "origin", "https://example.test/repo.git")
-	secrets := []string{".env", ".config/gcloud/legacy/x/adc.json", "schlüssel/größe.pem", "it's a \"key\".pem"}
+	secrets := []string{".env", "packages/api/.env", ".config/gcloud/legacy/x/adc.json", "schlüssel/größe.pem", "it's a \"key\".pem"}
 	for _, secret := range secrets {
 		commitFileForTest(t, repoDir, secret, "secret "+secret+"\n")
 	}
