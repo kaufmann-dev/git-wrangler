@@ -146,7 +146,7 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 			return authorApplyResult{apply: apply, err: fmt.Errorf("could not create author callback: %w", err)}
 		}
 		defer os.Remove(callback)
-		out, err, restoreErr := runFilterRepoRestoringOrigin(a, apply.repo.dir, apply.repo.gitDir, filterCmd, rewriteAuthorFilterArgs(apply.branches, callback), []string{"NEW_EMAIL_ENV=" + opts.email, "NEW_NAME_ENV=" + opts.name})
+		out, err, restoreErr := runFilterRepoRestoringOrigin(a, apply.repo.dir, apply.repo.gitDir, filterCmd, commitCallbackFilterArgs(apply.branches, callback), []string{"NEW_EMAIL_ENV=" + opts.email, "NEW_NAME_ENV=" + opts.name})
 		if err == nil {
 			if updateErr := updateRewriteBaselineFromFilterRepoMap(apply.repo.gitDir); updateErr != nil {
 				return authorApplyResult{apply: apply, output: out, err: fmt.Errorf("could not update rewrite baseline: %w", updateErr), restoreErr: restoreErr}
@@ -186,7 +186,7 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 	return status
 }
 
-func rewriteAuthorFilterArgs(branches []dateBranchRef, callback string) []string {
+func commitCallbackFilterArgs(branches []dateBranchRef, callback string) []string {
 	args := []string{"--partial", "--force"}
 	if len(branches) > 0 {
 		args = append(args, "--refs")

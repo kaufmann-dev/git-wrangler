@@ -238,10 +238,14 @@ func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string) int {
 		if err := a.git.RequireNoTrackedChanges(a.ctx, repoPlan.Dir); err != nil {
 			return aiApplyResult{plan: repoPlan, err: err}
 		}
+		branches, err := localBranchRefs(a, repoPlan.Dir)
+		if err != nil {
+			return aiApplyResult{plan: repoPlan, err: fmt.Errorf("could not list local branches: %w", err)}
+		}
 		if err := captureRewriteBaselineForHashes(a, repo{dir: repoPlan.Dir, gitDir: repoPlan.GitDir, display: repoPlan.Name}, repoPlan.ChangedHashes); err != nil {
 			return aiApplyResult{plan: repoPlan, err: err}
 		}
-		out, err, restoreErr := runFilterRepoRestoringOrigin(a, repoPlan.Dir, repoPlan.GitDir, filterCmd, []string{"--partial", "--commit-callback", repoPlan.CallbackFile, "--force"}, nil)
+		out, err, restoreErr := runFilterRepoRestoringOrigin(a, repoPlan.Dir, repoPlan.GitDir, filterCmd, commitCallbackFilterArgs(branches, repoPlan.CallbackFile), nil)
 		if err == nil {
 			if updateErr := updateRewriteBaselineFromFilterRepoMap(repoPlan.GitDir); updateErr != nil {
 				return aiApplyResult{plan: repoPlan, output: out, err: fmt.Errorf("could not update rewrite baseline: %w", updateErr), restoreErr: restoreErr}

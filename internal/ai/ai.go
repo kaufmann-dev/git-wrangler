@@ -430,7 +430,7 @@ type commitMessage struct {
 }
 
 func readCommitMessages(ctx context.Context, gitClient git.Client, repoDir string) ([]commitMessage, error) {
-	out, err := gitClient.Stdout(ctx, repoDir, nil, "log", "--reverse", "--all", "--format=%H%x1f%P%x1f%B%x1e")
+	out, err := gitClient.Stdout(ctx, repoDir, nil, "log", "--reverse", "--branches", "--format=%H%x1f%P%x1f%B%x1e")
 	if err != nil {
 		return nil, err
 	}

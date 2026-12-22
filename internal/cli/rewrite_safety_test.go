@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -148,5 +153,57 @@ func TestHistoryRewriteTargetsSharedHistoryOnce(t *testing.T) {
 	}
 	if got := runGitForTest(t, repoDir, "rev-parse", "topic"); got != head {
 		t.Fatalf("topic = %s, want %s", got, head)
+	}
+}
+
+func TestRewriteCommitsOnlyTouchesLocalBranches(t *testing.T) {
+	repoDir := newRewriteSafetyRepoForTest(t)
+	requestedCommits := 0
+	idPattern := regexp.MustCompile(`c\d{6}`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		content := "ok"
+		if ids := sortedUnique(idPattern.FindAllString(string(body), -1)); len(ids) > 0 {
+			requestedCommits = len(ids)
+			messages := []map[string]string{}
+			for _, id := range ids {
+				messages = append(messages, map[string]string{"id": id, "subject": "chore(test): message " + id})
+			}
+			data, _ := json.Marshal(map[string]any{"messages": messages})
+			content = string(data)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
+	}))
+	defer server.Close()
+	t.Setenv("GIT_WRANGLER_AI_API_KEY", "test-key")
+	for key, value := range map[string]string{"ai.base-url": server.URL, "ai.model": "test-model"} {
+		if _, stderr, err := runRealCLIForTest([]string{"config", "set", key, value}); err != nil {
+			t.Fatalf("config set %s: %v\n%s", key, err, stderr)
+		}
+	}
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	runGitForTest(t, "", "init", "--bare", remote)
+	runGitForTest(t, repoDir, "remote", "add", "origin", remote)
+	commitFileForTest(t, repoDir, "a.txt", "a\n")
+	runGitForTest(t, repoDir, "push", "-u", "origin", "main")
+	runGitForTest(t, repoDir, "commit", "--amend", "-m", "local version")
+	if err := os.WriteFile(filepath.Join(repoDir, "a.txt"), []byte("stashed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitForTest(t, repoDir, "stash")
+	others := runGitForTest(t, repoDir, "rev-parse", "origin/main", "refs/stash")
+
+	for _, args := range [][]string{{"rewrite-commits"}, {"push", "--force"}} {
+		if stdout, stderr, err := runRealCLIForTest(append(args, "--repo", repoDir, "--yes")); err != nil {
+			t.Fatalf("%s failed: %v\nstdout:\n%s\nstderr:\n%s", args[0], err, stdout, stderr)
+		}
+		if args[0] == "rewrite-commits" {
+			if got := runGitForTest(t, repoDir, "rev-parse", "origin/main", "refs/stash"); got != others {
+				t.Fatalf("remote-tracking or stash refs changed from %s to %s", others, got)
+			}
+		}
+	}
+	if requestedCommits != 1 {
+		t.Fatalf("sent %d commits to the AI endpoint, want 1", requestedCommits)
 	}
 }

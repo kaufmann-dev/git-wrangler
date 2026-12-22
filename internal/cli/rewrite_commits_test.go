@@ -105,9 +105,11 @@ func TestApplyAIPlanRunsFilterRepoInParallelWithOrderedOutput(t *testing.T) {
 		switch {
 		case joined == "git status --porcelain --untracked-files=no":
 			return "", "", nil
+		case strings.HasPrefix(joined, "git for-each-ref --format="):
+			return "refs/heads/main\x00abc\n", "", nil
 		case joined == "git remote get-url origin":
 			return "https://example.test/" + dir + ".git\n", "", nil
-		case strings.HasPrefix(joined, "git-filter-repo --partial --commit-callback"):
+		case strings.HasPrefix(joined, "git-filter-repo --partial --force --refs refs/heads/main --commit-callback"):
 			mu.Lock()
 			activeFilters++
 			if activeFilters > maxActiveFilters {
@@ -154,6 +156,9 @@ func TestApplyAIPlanReportsUnderlyingErrorWhenOutputIsEmpty(t *testing.T) {
 		joined := name + " " + strings.Join(args, " ")
 		if joined == "git status --porcelain --untracked-files=no" {
 			return "", "", nil
+		}
+		if strings.HasPrefix(joined, "git for-each-ref --format=") {
+			return "refs/heads/main\x00abc\n", "", nil
 		}
 		if strings.HasPrefix(joined, "git update-ref refs/git-wrangler/baseline-capture/") {
 			return "", "", errors.New("update-ref failed")
