@@ -41,7 +41,7 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 	if !ok {
 		return 1
 	}
-	repos, err := opts.target.repositories()
+	repos, err := opts.target.historyRepositories()
 	if err != nil {
 		a.error(err.Error())
 		return 1

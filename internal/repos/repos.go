@@ -154,6 +154,28 @@ func isGitDir(path string) bool {
 	return true
 }
 
+// SharedGitDir returns the directory holding the refs and objects behind gitDir,
+// which a repository shares with all of its linked worktrees.
+func SharedGitDir(gitDir string) string {
+	shared := gitDir
+	if target, ok := gitFileTarget(gitDir); ok {
+		shared = target
+		if data, err := os.ReadFile(filepath.Join(target, "commondir")); err == nil {
+			shared = strings.TrimSpace(string(data))
+			if !filepath.IsAbs(shared) {
+				shared = filepath.Join(target, shared)
+			}
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(shared); err == nil {
+		shared = resolved
+	}
+	if abs, err := filepath.Abs(shared); err == nil {
+		shared = abs
+	}
+	return shared
+}
+
 func DirFromGitDir(gitDir string) string {
 	if gitDir == ".git" || gitDir == "./.git" {
 		return "."

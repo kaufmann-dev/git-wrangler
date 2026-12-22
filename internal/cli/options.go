@@ -1,6 +1,11 @@
 package cli
 
-import "github.com/spf13/cobra"
+import (
+	"os"
+
+	"github.com/kaufmann-dev/git-wrangler/internal/repos"
+	"github.com/spf13/cobra"
+)
 
 type targetOptions struct {
 	repo string
@@ -59,6 +64,31 @@ func targetOptionsFromCommand(cmd *cobra.Command) targetOptions {
 
 func (opts targetOptions) repositories() ([]repo, error) {
 	return resolveRepositoryTargets(opts.repo)
+}
+
+// historyRepositories targets each history once for commands that rewrite it:
+// linked worktrees share their refs, so rewriting them side by side would
+// corrupt the result. The main worktree is preferred.
+func (opts targetOptions) historyRepositories() ([]repo, error) {
+	targets, err := opts.repositories()
+	if err != nil {
+		return nil, err
+	}
+	chosen := map[string]int{}
+	for i, target := range targets {
+		shared := repos.SharedGitDir(target.gitDir)
+		info, err := os.Lstat(target.gitDir)
+		if _, seen := chosen[shared]; !seen || (err == nil && info.IsDir()) {
+			chosen[shared] = i
+		}
+	}
+	unique := make([]repo, 0, len(chosen))
+	for i, target := range targets {
+		if chosen[repos.SharedGitDir(target.gitDir)] == i {
+			unique = append(unique, target)
+		}
+	}
+	return unique, nil
 }
 
 func jsonOptionsFromCommand(cmd *cobra.Command) jsonOptions {
