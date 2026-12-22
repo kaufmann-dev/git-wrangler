@@ -24,7 +24,7 @@ func TestRemoveSecretsUsesConfiguredPathGlobs(t *testing.T) {
 	root := tempGitRepos(t, "repo")
 	t.Chdir(root)
 	var scanArgs []string
-	var filterArgs []string
+	var callback string
 	runner := fakeRunner{
 		lookPath: fakeGitAndFilterRepoLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
@@ -32,9 +32,9 @@ func TestRemoveSecretsUsesConfiguredPathGlobs(t *testing.T) {
 			switch {
 			case joined == "git rev-parse --is-inside-work-tree":
 				return "true\n", "", nil
-			case strings.HasPrefix(joined, "git log --all --format= --name-only -- "):
+			case strings.HasPrefix(joined, "git log --all -m --format= --name-only -z -- "):
 				scanArgs = append([]string{}, args...)
-				return ".env\nprivate/key.json\n", "", nil
+				return ".env\x00private/key.json\x00", "", nil
 			case joined == "git status --porcelain --untracked-files=no":
 				return "", "", nil
 			case strings.HasPrefix(joined, "git update-ref -d "):
@@ -44,8 +44,9 @@ func TestRemoveSecretsUsesConfiguredPathGlobs(t *testing.T) {
 			case joined == "git remote get-url origin":
 				return "git@example.test:owner/repo.git\n", "", nil
 			case name == "/usr/bin/git-filter-repo":
-				filterArgs = append([]string{}, args...)
-				return "", "", nil
+				data, err := os.ReadFile(args[1])
+				callback = string(data)
+				return "", "", err
 			default:
 				return "", "", errors.New("unexpected command: " + joined)
 			}
@@ -62,8 +63,8 @@ func TestRemoveSecretsUsesConfiguredPathGlobs(t *testing.T) {
 	if containsArgAfterSeparator(scanArgs, "--", ".npmrc") {
 		t.Fatalf("scan args should not include defaults absent from the config file: %v", scanArgs)
 	}
-	if !containsArgAfter(filterArgs, "--path-glob", "private/*.json") || !containsArgAfter(filterArgs, "--path-glob", ".env") {
-		t.Fatalf("filter args missing configured globs: %v", filterArgs)
+	if !strings.Contains(callback, "b'private/key.json'") || !strings.Contains(callback, "b'.env'") {
+		t.Fatalf("filename callback missing matched files: %s", callback)
 	}
 }
 
@@ -82,7 +83,7 @@ func TestRemoveSecretsAutoCreatesConfigWithDefaults(t *testing.T) {
 			switch {
 			case joined == "git rev-parse --is-inside-work-tree":
 				return "true\n", "", nil
-			case strings.HasPrefix(joined, "git log --all --format= --name-only -- "):
+			case strings.HasPrefix(joined, "git log --all -m --format= --name-only -z -- "):
 				scanArgs = append([]string{}, args...)
 				return "", "", nil
 			default:
@@ -131,15 +132,6 @@ func TestRemoveSecretsInvalidConfigFailsBeforeDependencies(t *testing.T) {
 	if !strings.Contains(stderr.String(), "read remove-secrets config") {
 		t.Fatalf("missing validation error:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
 	}
-}
-
-func containsArgAfter(args []string, flag, value string) bool {
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == flag && args[i+1] == value {
-			return true
-		}
-	}
-	return false
 }
 
 func containsArgAfterSeparator(args []string, separator, value string) bool {

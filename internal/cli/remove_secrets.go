@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	configpkg "github.com/kaufmann-dev/git-wrangler/internal/config"
+	"github.com/kaufmann-dev/git-wrangler/internal/git"
 	"github.com/spf13/cobra"
 )
 
@@ -62,12 +63,12 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 		if _, err := a.git.Capture(a.ctx, r.dir, nil, "rev-parse", "--is-inside-work-tree"); err != nil {
 			return secretScan{repo: r, err: err, invalidRepo: true}
 		}
-		args := append([]string{"log", "--all", "--format=", "--name-only", "--"}, patterns...)
+		args := append([]string{"log", "--all", "-m", "--format=", "--name-only", "-z", "--"}, patterns...)
 		files, err := a.git.Stdout(a.ctx, r.dir, nil, args...)
 		if err != nil {
 			return secretScan{repo: r, err: err}
 		}
-		matchedFiles := sortedUnique(splitLines(files))
+		matchedFiles := sortedUnique(strings.Split(files, "\x00"))
 		return secretScan{
 			repo:            r,
 			matchedFiles:    matchedFiles,
@@ -80,7 +81,6 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 	status := 0
 	type secretApply struct {
 		repo         repo
-		filterArgs   []string
 		matchedFiles []string
 	}
 	type secretApplyResult struct {
@@ -108,7 +108,7 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 		}
 		matchedPatterns := scan.matchedPatterns
 		matchedFiles := scan.matchedFiles
-		if len(matchedPatterns) == 0 {
+		if len(matchedFiles) == 0 {
 			clean++
 			continue
 		}
@@ -118,12 +118,7 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 			fmt.Fprintf(a.stdout, "  %s\n", file)
 		}
 		fmt.Fprintln(a.stdout)
-		filterArgs := []string{}
-		for _, pattern := range matchedPatterns {
-			filterArgs = append(filterArgs, "--path-glob", pattern)
-		}
-		filterArgs = append(filterArgs, "--invert-paths", "--partial", "--force")
-		applies = append(applies, secretApply{repo: r, filterArgs: filterArgs, matchedFiles: matchedFiles})
+		applies = append(applies, secretApply{repo: r, matchedFiles: matchedFiles})
 	}
 	renderSummary(a,
 		summaryCount{label: "with matches", value: len(applies), color: a.ui.Yellow},
@@ -155,7 +150,12 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 		if err := clearManagedRewriteMetadata(a, apply.repo.dir, apply.repo.gitDir); err != nil {
 			return secretApplyResult{apply: apply, err: err}
 		}
-		out, err, restoreErr := runFilterRepoRestoringOrigin(a, apply.repo.dir, apply.repo.gitDir, filterCmd, apply.filterArgs, nil)
+		callback, err := writeRemoveSecretsCallback(apply.matchedFiles)
+		if err != nil {
+			return secretApplyResult{apply: apply, err: fmt.Errorf("could not create filename callback: %w", err)}
+		}
+		defer os.Remove(callback)
+		out, err, restoreErr := runFilterRepoRestoringOrigin(a, apply.repo.dir, apply.repo.gitDir, filterCmd, []string{"--filename-callback", callback, "--partial", "--force"}, nil)
 		return secretApplyResult{apply: apply, output: out, err: err, restoreErr: restoreErr}
 	})
 	if interrupted(a) {
@@ -204,19 +204,30 @@ func matchedSecretPatterns(patterns, files []string) []string {
 	return matched
 }
 
+// secretPatternMatches follows Git pathspecs, which selected the files: wildcards
+// also match slashes, and a plain path covers everything below it.
 func secretPatternMatches(pattern, file string) bool {
-	if pattern == file {
+	if pattern == file || strings.HasPrefix(file, strings.TrimSuffix(pattern, "/")+"/") {
 		return true
 	}
-	if ok, _ := path.Match(pattern, file); ok {
-		return true
+	ok, _ := path.Match(strings.ReplaceAll(pattern, "/", "\x00"), strings.ReplaceAll(file, "/", "\x00"))
+	return ok
+}
+
+// writeRemoveSecretsCallback removes exactly the listed files, so what is purged
+// cannot differ from what the user confirmed.
+func writeRemoveSecretsCallback(files []string) (string, error) {
+	f, err := os.CreateTemp("", "git-wrangler-secrets-callback-*")
+	if err != nil {
+		return "", err
 	}
-	if !strings.Contains(pattern, "/") {
-		if ok, _ := path.Match(pattern, path.Base(file)); ok {
-			return true
-		}
+	defer f.Close()
+	literals := make([]string, 0, len(files))
+	for _, file := range files {
+		literals = append(literals, git.PythonBytesLiteral(file))
 	}
-	return false
+	fmt.Fprintf(f, "return None if filename in {%s} else filename\n", strings.Join(literals, ", "))
+	return f.Name(), nil
 }
 
 func runFilterRepo(a *app, dir, gitDir string, filterCmd []string, args []string, env []string) (string, error) {

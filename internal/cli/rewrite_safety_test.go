@@ -73,3 +73,35 @@ func TestHistoryRewritesKeepUncommittedChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveSecretsPurgesEveryListedFile(t *testing.T) {
+	repoDir := newRewriteSafetyRepoForTest(t)
+	secrets := []string{".env", ".config/gcloud/legacy/x/adc.json", "schlüssel/größe.pem", "it's a \"key\".pem"}
+	for _, secret := range secrets {
+		commitFileForTest(t, repoDir, secret, "secret "+secret+"\n")
+	}
+	commitFileForTest(t, repoDir, "keep.txt", "keep\n")
+	runGitForTest(t, repoDir, "checkout", "-b", "topic", "HEAD~1")
+	commitFileForTest(t, repoDir, "topic.txt", "topic\n")
+	runGitForTest(t, repoDir, "merge", "--no-commit", "main")
+	if err := os.WriteFile(filepath.Join(repoDir, "merged.pem"), []byte("secret merge\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitForTest(t, repoDir, "add", "-A")
+	runGitForTest(t, repoDir, "commit", "-m", "merge")
+
+	stdout, stderr, err := runRealCLIForTest([]string{"remove-secrets", "--repo", repoDir, "--no-fetch", "--yes"})
+	if err != nil {
+		t.Fatalf("remove-secrets failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+	for _, secret := range append(secrets, "merged.pem") {
+		if !strings.Contains(stdout, "  "+secret+"\n") {
+			t.Fatalf("listing missing %q:\n%s", secret, stdout)
+		}
+	}
+	names := runGitForTest(t, repoDir, "log", "--all", "-m", "--format=", "--name-only", "-z")
+	files := sortedUnique(strings.Split(names, "\x00"))
+	if strings.Join(files, ",") != "keep.txt,topic.txt" {
+		t.Fatalf("files left in history = %q", files)
+	}
+}
