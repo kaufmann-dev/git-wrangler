@@ -34,8 +34,6 @@ type rewriteBoundOptions struct {
 	bounds currentRewriteDateBounds
 }
 
-type initOptions struct{}
-
 type doctorOptions struct {
 	json jsonOptions
 }
@@ -115,10 +113,6 @@ func aiRequestOptionsFromCommand(cmd *cobra.Command) aiRequestOptions {
 func rewriteBoundOptionsFromCommand(cmd *cobra.Command) (rewriteBoundOptions, error) {
 	bounds, err := parseCurrentRewriteDateBounds(stringFlagValue(cmd, "rewrite-after"), stringFlagValue(cmd, "rewrite-before"))
 	return rewriteBoundOptions{bounds: bounds}, err
-}
-
-func initOptionsFromCommand(cmd *cobra.Command) initOptions {
-	return initOptions{}
 }
 
 func doctorOptionsFromCommand(cmd *cobra.Command) doctorOptions {

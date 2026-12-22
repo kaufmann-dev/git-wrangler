@@ -22,7 +22,6 @@ type Theme struct {
 	WarnSymbol string
 	ErrSymbol  string
 	InfoSymbol string
-	StepSymbol string
 	SkipSymbol string
 }
 
@@ -46,14 +45,12 @@ func New(stdout io.Writer) Theme {
 		t.WarnSymbol = "⚠"
 		t.ErrSymbol = "✖"
 		t.InfoSymbol = "ℹ"
-		t.StepSymbol = "▸"
 		t.SkipSymbol = "↷"
 	} else {
 		t.OKSymbol = "OK"
 		t.WarnSymbol = "WARN"
 		t.ErrSymbol = "ERROR"
 		t.InfoSymbol = "INFO"
-		t.StepSymbol = ">"
 		t.SkipSymbol = "SKIP"
 	}
 	return t

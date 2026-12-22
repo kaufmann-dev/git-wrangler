@@ -13,7 +13,6 @@ import (
 
 type licenseTemplate struct {
 	id             string
-	displayName    string
 	requiresHolder bool
 	gnuNotice      bool
 	noticeInBody   bool
@@ -253,20 +252,20 @@ func licenseTemplateByID(id string) (licenseTemplate, bool) {
 }
 
 var licenseTemplates = []licenseTemplate{
-	{id: "apache-2.0", displayName: "Apache License 2.0", requiresHolder: true, textFile: "Apache-2.0.txt"},
-	{id: "gpl-3.0", displayName: "GNU General Public License v3.0", requiresHolder: true, gnuNotice: true, textFile: "GPL-3.0-only.txt"},
-	{id: "mit", displayName: "MIT License", requiresHolder: true, noticeInBody: true, textFile: "MIT.txt"},
-	{id: "0bsd", displayName: "BSD Zero Clause License", requiresHolder: true, noticeInBody: true, textFile: "0BSD.txt"},
-	{id: "bsd-2-clause", displayName: "BSD 2-Clause License", requiresHolder: true, noticeInBody: true, textFile: "BSD-2-Clause.txt"},
-	{id: "bsd-3-clause", displayName: "BSD 3-Clause License", requiresHolder: true, noticeInBody: true, textFile: "BSD-3-Clause.txt"},
-	{id: "bsl-1.0", displayName: "Boost Software License 1.0", textFile: "BSL-1.0.txt"},
-	{id: "cc0-1.0", displayName: "Creative Commons Zero v1.0 Universal", textFile: "CC0-1.0.txt"},
-	{id: "epl-2.0", displayName: "Eclipse Public License 2.0", requiresHolder: true, textFile: "EPL-2.0.txt"},
-	{id: "agpl-3.0", displayName: "GNU Affero General Public License v3.0", requiresHolder: true, gnuNotice: true, textFile: "AGPL-3.0-only.txt"},
-	{id: "gpl-2.0", displayName: "GNU General Public License v2.0", requiresHolder: true, gnuNotice: true, textFile: "GPL-2.0-only.txt"},
-	{id: "lgpl-2.1", displayName: "GNU Lesser General Public License v2.1", requiresHolder: true, gnuNotice: true, textFile: "LGPL-2.1-only.txt"},
-	{id: "mpl-2.0", displayName: "Mozilla Public License 2.0", requiresHolder: true, textFile: "MPL-2.0.txt"},
-	{id: "unlicense", displayName: "The Unlicense", textFile: "Unlicense.txt"},
+	{id: "apache-2.0", requiresHolder: true, textFile: "Apache-2.0.txt"},
+	{id: "gpl-3.0", requiresHolder: true, gnuNotice: true, textFile: "GPL-3.0-only.txt"},
+	{id: "mit", requiresHolder: true, noticeInBody: true, textFile: "MIT.txt"},
+	{id: "0bsd", requiresHolder: true, noticeInBody: true, textFile: "0BSD.txt"},
+	{id: "bsd-2-clause", requiresHolder: true, noticeInBody: true, textFile: "BSD-2-Clause.txt"},
+	{id: "bsd-3-clause", requiresHolder: true, noticeInBody: true, textFile: "BSD-3-Clause.txt"},
+	{id: "bsl-1.0", textFile: "BSL-1.0.txt"},
+	{id: "cc0-1.0", textFile: "CC0-1.0.txt"},
+	{id: "epl-2.0", requiresHolder: true, textFile: "EPL-2.0.txt"},
+	{id: "agpl-3.0", requiresHolder: true, gnuNotice: true, textFile: "AGPL-3.0-only.txt"},
+	{id: "gpl-2.0", requiresHolder: true, gnuNotice: true, textFile: "GPL-2.0-only.txt"},
+	{id: "lgpl-2.1", requiresHolder: true, gnuNotice: true, textFile: "LGPL-2.1-only.txt"},
+	{id: "mpl-2.0", requiresHolder: true, textFile: "MPL-2.0.txt"},
+	{id: "unlicense", textFile: "Unlicense.txt"},
 }
 
 //go:embed license_templates/*.txt

@@ -11,10 +11,10 @@ import (
 )
 
 func runInitCommand(a *app, cmd *cobra.Command, args []string) int {
-	return runInit(a, initOptionsFromCommand(cmd))
+	return runInit(a)
 }
 
-func runInit(a *app, opts initOptions) int {
+func runInit(a *app) int {
 	if !requireInteractive(a, "init") {
 		return 1
 	}
