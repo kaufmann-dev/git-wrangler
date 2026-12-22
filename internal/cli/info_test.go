@@ -80,8 +80,8 @@ func TestInfoRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 				return "head\n", "", nil
 			case "rev-list --left-right --count HEAD...@{u}":
 				return "1 2\n", "", nil
-			case "branch -a --no-color":
-				return "* main\n", "", nil
+			case "for-each-ref --format=%(refname:short) refs/heads":
+				return "main\n", "", nil
 			case "remote -v":
 				return "", "", nil
 			case "log --reverse --format=%ci - %s":

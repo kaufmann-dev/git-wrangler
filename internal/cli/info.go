@@ -309,20 +309,11 @@ func writeLicenseInfo(w io.Writer, a *app, dir string) {
 }
 
 func writeBranches(w io.Writer, a *app, dir string) error {
-	out, err := a.git.Stdout(a.ctx, dir, nil, "branch", "-a", "--no-color")
+	out, err := a.git.Stdout(a.ctx, dir, nil, "for-each-ref", "--format=%(refname:short)", "refs/heads")
 	if err != nil {
 		return err
 	}
-	branches := []string{}
-	for _, line := range splitLines(out) {
-		if strings.Contains(line, "remotes") {
-			continue
-		}
-		line = strings.TrimSpace(strings.TrimPrefix(line, "* "))
-		if line != "" {
-			branches = append(branches, line)
-		}
-	}
+	branches := splitLines(out)
 	fmt.Fprintf(w, "Branches (%d):       ", len(branches))
 	for i, branch := range branches {
 		if i == 0 {
