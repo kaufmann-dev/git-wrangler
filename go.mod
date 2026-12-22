@@ -1,6 +1,6 @@
 module github.com/kaufmann-dev/git-wrangler
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/cli/oauth v1.2.2
