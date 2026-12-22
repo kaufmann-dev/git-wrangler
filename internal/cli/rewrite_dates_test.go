@@ -307,13 +307,13 @@ func TestRewriteDateFixedBoundariesUseCurrentAuthorDates(t *testing.T) {
 	child.originalAuthorEpoch = parseDateStartInOffset("2020-01-02", "+0000")
 
 	candidate := testRewriteDateCandidate("repo", []rewriteDateCommit{parent, child}, []int{1})
-	minFixed, _ := fixedDateConstraints(candidate, 1)
+	minFixed := fixedDateConstraints(candidate)[1].min
 	if minFixed != parent.authorEpoch+1 {
 		t.Fatalf("minFixed = %s, want current parent date", formatEpoch(minFixed, "+0000"))
 	}
 
 	candidate = testRewriteDateCandidate("repo", []rewriteDateCommit{parent, child}, []int{0})
-	_, maxFixed := fixedDateConstraints(candidate, 0)
+	maxFixed := fixedDateConstraints(candidate)[0].max
 	if maxFixed != child.authorEpoch-1 {
 		t.Fatalf("maxFixed = %s, want current child date", formatEpoch(maxFixed, "+0000"))
 	}

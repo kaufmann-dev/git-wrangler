@@ -151,8 +151,8 @@ func createRewriteBaselineBundle(a *app, dir, bundlePath, captureID string, hash
 			_, _ = a.git.Capture(a.ctx, dir, nil, "update-ref", "-d", ref)
 		}
 	}()
-	args := append([]string{"bundle", "create", bundlePath}, tempRefs...)
-	_, err := a.git.Capture(a.ctx, dir, nil, args...)
+	// A pattern instead of the ref names, which exceed the argument limit in large repositories.
+	_, err := a.git.Capture(a.ctx, dir, nil, "bundle", "create", bundlePath, "--glob=refs/git-wrangler/baseline-capture/"+captureID+"/*")
 	return err
 }
 

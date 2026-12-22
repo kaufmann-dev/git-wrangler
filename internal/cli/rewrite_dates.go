@@ -927,11 +927,13 @@ func rewriteDateTargetRange(candidates []dateCandidate, selected []selectedDateC
 }
 
 func extendRewriteDateTargetForConstraints(candidates []dateCandidate, selected []selectedDateCommit, targetStart, targetEnd int64, startFixed, endFixed bool, tzOffset string) (int64, int64, error) {
+	constraints := fixedDateConstraintsByCandidate(candidates)
 	for {
 		changed := false
 		for _, ref := range selected {
 			candidate := candidates[ref.candidate]
-			minFixed, maxFixed := fixedDateConstraints(candidate, ref.commit)
+			fixed := constraints[ref.candidate][ref.commit]
+			minFixed, maxFixed := fixed.min, fixed.max
 			commit := candidate.commits[ref.commit]
 			if minFixed > maxFixed {
 				return 0, 0, fmt.Errorf("%s %s has incompatible fixed parent/child dates", candidate.repo.display, prefix(commit.hash))
@@ -978,26 +980,42 @@ func extendRewriteDateTargetForChains(candidates []dateCandidate, targetStart, t
 	return 0, 0, fmt.Errorf("target range %s -> %s is too narrow for selected parent/child ordering", formatEpoch(targetStart, tzOffset), formatEpoch(targetEnd, tzOffset))
 }
 
-func fixedDateConstraints(candidate dateCandidate, commitIndex int) (int64, int64) {
-	minFixed := int64(math.MinInt64 / 2)
-	maxFixed := int64(math.MaxInt64 / 2)
+type fixedDateConstraint struct {
+	min int64
+	max int64
+}
+
+func fixedDateConstraints(candidate dateCandidate) map[int]fixedDateConstraint {
 	byHash := commitIndexByHash(candidate.commits)
 	selected := selectedIndexSet(candidate.selected)
-	for _, parent := range candidate.commits[commitIndex].parents {
-		parentIndex, ok := byHash[parent]
-		if !ok || selected[parentIndex] {
-			continue
-		}
-		minFixed = maxInt64(minFixed, candidate.commits[parentIndex].authorEpoch+1)
-	}
 	children := childCommitIndexes(candidate.commits)
-	for _, childIndex := range children[commitIndex] {
-		if selected[childIndex] {
-			continue
+	constraints := make(map[int]fixedDateConstraint, len(candidate.selected))
+	for _, commitIndex := range candidate.selected {
+		fixed := fixedDateConstraint{min: int64(math.MinInt64 / 2), max: int64(math.MaxInt64 / 2)}
+		for _, parent := range candidate.commits[commitIndex].parents {
+			parentIndex, ok := byHash[parent]
+			if !ok || selected[parentIndex] {
+				continue
+			}
+			fixed.min = maxInt64(fixed.min, candidate.commits[parentIndex].authorEpoch+1)
 		}
-		maxFixed = minInt64(maxFixed, candidate.commits[childIndex].authorEpoch-1)
+		for _, childIndex := range children[commitIndex] {
+			if selected[childIndex] {
+				continue
+			}
+			fixed.max = minInt64(fixed.max, candidate.commits[childIndex].authorEpoch-1)
+		}
+		constraints[commitIndex] = fixed
 	}
-	return minFixed, maxFixed
+	return constraints
+}
+
+func fixedDateConstraintsByCandidate(candidates []dateCandidate) []map[int]fixedDateConstraint {
+	constraints := make([]map[int]fixedDateConstraint, 0, len(candidates))
+	for _, candidate := range candidates {
+		constraints = append(constraints, fixedDateConstraints(candidate))
+	}
+	return constraints
 }
 
 func enforceRewriteDateTopologyWithSelected(candidates []dateCandidate, selectedRefs []selectedDateCommit, targetStart, targetEnd int64) error {
@@ -1032,10 +1050,10 @@ func enforceRewriteDateRepositoryTopology(candidates []dateCandidate, targetStar
 		children := childCommitIndexes(candidate.commits)
 		mins := make(map[int]int64, len(candidate.selected))
 		maxes := make(map[int]int64, len(candidate.selected))
+		constraints := fixedDateConstraints(*candidate)
 		for _, idx := range candidate.selected {
-			minFixed, maxFixed := fixedDateConstraints(*candidate, idx)
-			mins[idx] = maxInt64(targetStart, minFixed)
-			maxes[idx] = minInt64(targetEnd, maxFixed)
+			mins[idx] = maxInt64(targetStart, constraints[idx].min)
+			maxes[idx] = minInt64(targetEnd, constraints[idx].max)
 			if mins[idx] > maxes[idx] {
 				return fmt.Errorf("%s %s cannot fit between fixed neighboring commits", candidate.repo.display, prefix(candidate.commits[idx].hash))
 			}
@@ -1099,13 +1117,14 @@ func enforceRewriteDateRepositoryTopology(candidates []dateCandidate, targetStar
 }
 
 func enforceGlobalSelectedDateOrder(candidates []dateCandidate, selectedRefs []selectedDateCommit, targetStart, targetEnd int64) error {
+	constraints := fixedDateConstraintsByCandidate(candidates)
 	previous := int64(math.MinInt64 / 2)
 	for _, ref := range selectedRefs {
 		candidate := &candidates[ref.candidate]
 		commit := &candidate.commits[ref.commit]
-		minFixed, maxFixed := fixedDateConstraints(*candidate, ref.commit)
-		minAllowed := maxInt64(targetStart, minFixed)
-		maxAllowed := minInt64(targetEnd, maxFixed)
+		fixed := constraints[ref.candidate][ref.commit]
+		minAllowed := maxInt64(targetStart, fixed.min)
+		maxAllowed := minInt64(targetEnd, fixed.max)
 		if minAllowed > maxAllowed {
 			return fmt.Errorf("%s %s cannot fit between fixed neighboring commits", candidate.repo.display, prefix(commit.hash))
 		}
@@ -2437,15 +2456,11 @@ func applyDateCallbackCandidate(a *app, filterCmd []string, candidate dateCandid
 		return "", fmt.Errorf("timestamp generation failed: %w", err), nil
 	}
 	defer os.Remove(callback)
-	callbackSource, err := os.ReadFile(callback)
-	if err != nil {
-		return "", fmt.Errorf("could not read generated timestamp callback: %w", err), nil
-	}
-	out, runErr, restoreErr := runFilterRepoRestoringOrigin(a, candidate.repo.dir, candidate.repo.gitDir, filterCmd, rewriteDateFilterArgs(candidate.branches, string(callbackSource)), nil)
+	out, runErr, restoreErr := runFilterRepoRestoringOrigin(a, candidate.repo.dir, candidate.repo.gitDir, filterCmd, rewriteDateFilterArgs(candidate.branches, callback), nil)
 	if runErr != nil {
 		return out, runErr, restoreErr
 	}
-	commitMap, err := readRewriteDateCommitMap(candidate.repo.gitDir)
+	commitMap, err := readFilterRepoCommitMap(candidate.repo.gitDir)
 	if err != nil {
 		return out, fmt.Errorf("could not read commit map: %w", err), restoreErr
 	}
@@ -2484,10 +2499,6 @@ func rewriteDateFilterArgs(branches []dateBranchRef, callback string) []string {
 	}
 	args = append(args, "--commit-callback", callback, "--force")
 	return args
-}
-
-func readRewriteDateCommitMap(gitDir string) (map[string]string, error) {
-	return readFilterRepoCommitMap(gitDir)
 }
 
 func rewriteDatesGitMetadataDir(gitDir string) string {
