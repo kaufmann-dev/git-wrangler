@@ -117,7 +117,7 @@ func TestResetRetriesPreparationFetch(t *testing.T) {
 			switch joined {
 			case "rev-parse --abbrev-ref HEAD":
 				return "main\n", "", nil
-			case "fetch origin main":
+			case "fetch --prune origin":
 				fetches++
 				if fetches == 1 {
 					return "", "connection reset by peer", errors.New("fetch failed")

@@ -339,3 +339,20 @@ func TestHistoryReportsHandleEmptyRepositoriesAndStaleOriginHead(t *testing.T) {
 		}
 	}
 }
+
+func TestResetSkipsBranchWithoutRemoteCounterpart(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	root := t.TempDir()
+	remote, local := filepath.Join(root, "remote.git"), filepath.Join(root, "local")
+	runGitForTest(t, "", "init", "--bare", remote)
+	runGitForTest(t, "", "init", "-b", "only-local", local)
+	runGitForTest(t, local, "config", "user.name", "Test User")
+	runGitForTest(t, local, "config", "user.email", "test@example.test")
+	runGitForTest(t, local, "remote", "add", "origin", remote)
+	commitFileForTest(t, local, "a.txt", "a\n")
+
+	stdout, stderr, err := runRealCLIForTest([]string{"reset", "--repo", local, "--yes"})
+	if err != nil || !strings.Contains(stdout, "has no remote counterpart") {
+		t.Fatalf("reset did not skip: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+}

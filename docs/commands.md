@@ -224,7 +224,7 @@ Origin is fetched first unless `--no-fetch` is set. Fetch failures retain availa
 
 ### `reset`
 
-`reset` fetches `origin <current-branch>` with the remote timeout and transient retry policy, skips detached HEAD and missing remote counterparts, previews candidates in a table with ahead/behind and dirty state, and then runs `git reset --hard origin/<branch>` after one aggregate confirmation.
+`reset` runs `git fetch --prune origin` with the remote timeout and transient retry policy, skips detached HEAD and missing remote counterparts, previews candidates in a table with ahead/behind and dirty state, and then runs `git reset --hard origin/<branch>` after one aggregate confirmation.
 
 ### `remove-secrets`
 
