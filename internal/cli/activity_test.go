@@ -92,6 +92,8 @@ func TestActivityDefaultRefsFallBackToRemoteTrackingBranch(t *testing.T) {
 		switch strings.Join(args, " ") {
 		case "symbolic-ref --quiet --short refs/remotes/origin/HEAD":
 			return "origin/trunk\n", "", nil
+		case "rev-parse --verify --quiet refs/remotes/origin/trunk":
+			return "", "", nil
 		case "rev-parse --verify --quiet refs/heads/trunk",
 			"rev-parse --verify --quiet refs/heads/gh-pages",
 			"rev-parse --verify --quiet refs/remotes/origin/gh-pages":
@@ -121,7 +123,7 @@ func TestActivityCommandDeduplicatesAndReportsPartialFailure(t *testing.T) {
 			case "symbolic-ref":
 				return "origin/main\n", "", nil
 			case "rev-parse":
-				if args[len(args)-1] == "refs/heads/main" {
+				if args[len(args)-1] == "refs/heads/main" || args[len(args)-1] == "HEAD" {
 					return "", "", nil
 				}
 				return "", "", errors.New("missing")

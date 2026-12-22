@@ -160,7 +160,7 @@ func logOptionsFromCommand(a *app, cmd *cobra.Command) (logOptions, bool) {
 
 func collectLog(a *app, r repo, opts logOptions) logResult {
 	result := logResult{repo: r}
-	ref, fallback := logDefaultRef(a, r)
+	ref, fallback := defaultHistoryRef(a, r)
 	result.defaultFallback = fallback
 	logArgs := []string{"log", "-z", "--format=%H%x00%aI%x00%s", ref}
 	result.err = a.git.StreamStdout(a.ctx, r.dir, nil, func(output io.Reader) error {
@@ -168,23 +168,41 @@ func collectLog(a *app, r repo, opts logOptions) logResult {
 		result.entries = entries
 		return err
 	}, logArgs...)
+	if result.err != nil && isUnbornRepository(a, r.dir) {
+		result.err = nil
+		result.defaultFallback = false
+	}
 	if result.err != nil {
 		result.entries = nil
 	}
 	return result
 }
 
-func logDefaultRef(a *app, r repo) (string, bool) {
+// defaultHistoryRef resolves the default branch through origin/HEAD and reports
+// whether it fell back to HEAD because origin/HEAD is missing or stale.
+func defaultHistoryRef(a *app, r repo) (string, bool) {
 	originHead, err := a.git.Stdout(a.ctx, r.dir, nil, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-	if err != nil || !strings.HasPrefix(strings.TrimSpace(originHead), "origin/") {
-		return "HEAD", true
+	branch, ok := strings.CutPrefix(strings.TrimSpace(originHead), "origin/")
+	if err == nil && ok {
+		if ref := existingBranchRef(a, r.dir, branch); ref != "" {
+			return ref, false
+		}
 	}
-	branch := strings.TrimPrefix(strings.TrimSpace(originHead), "origin/")
-	local := "refs/heads/" + branch
-	if a.git.VerifyRef(a.ctx, r.dir, local) {
-		return local, false
+	return "HEAD", true
+}
+
+func existingBranchRef(a *app, dir, branch string) string {
+	for _, ref := range []string{"refs/heads/" + branch, "refs/remotes/origin/" + branch} {
+		if a.git.VerifyRef(a.ctx, dir, ref) {
+			return ref
+		}
 	}
-	return "refs/remotes/origin/" + branch, false
+	return ""
+}
+
+func isUnbornRepository(a *app, dir string) bool {
+	_, err := a.git.Stdout(a.ctx, dir, nil, "symbolic-ref", "--quiet", "HEAD")
+	return err == nil && !a.git.HasHead(a.ctx, dir)
 }
 
 func parseLogOutput(output io.Reader, r repo, opts logOptions) ([]logEntry, error) {

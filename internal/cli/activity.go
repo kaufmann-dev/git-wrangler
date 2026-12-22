@@ -129,6 +129,10 @@ func collectActivity(a *app, r repo, opts activityOptions) activityResult {
 	result.err = a.git.StreamStdout(a.ctx, r.dir, nil, func(output io.Reader) error {
 		return parseActivityLog(output, opts.year, opts.userSet, result.commits)
 	}, logArgs...)
+	if result.err != nil && isUnbornRepository(a, r.dir) {
+		result.err = nil
+		result.defaultFallback = false
+	}
 	if result.err != nil {
 		result.commits = nil
 	}
@@ -136,38 +140,12 @@ func collectActivity(a *app, r repo, opts activityOptions) activityResult {
 }
 
 func activityDefaultRefs(a *app, r repo) ([]string, bool) {
-	originHead, err := a.git.Stdout(a.ctx, r.dir, nil, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-	fallback := err != nil || !strings.HasPrefix(strings.TrimSpace(originHead), "origin/")
-	refs := []string{}
-	if fallback {
-		refs = append(refs, "HEAD")
-	} else {
-		branch := strings.TrimPrefix(strings.TrimSpace(originHead), "origin/")
-		refs = append(refs, preferredActivityRef(a, r.dir, branch))
-	}
-	if ref := existingActivityRef(a, r.dir, "gh-pages"); ref != "" && !containsString(refs, ref) {
+	ref, fallback := defaultHistoryRef(a, r)
+	refs := []string{ref}
+	if ref := existingBranchRef(a, r.dir, "gh-pages"); ref != "" && !containsString(refs, ref) {
 		refs = append(refs, ref)
 	}
 	return refs, fallback
-}
-
-func preferredActivityRef(a *app, dir, branch string) string {
-	if a.git.VerifyRef(a.ctx, dir, "refs/heads/"+branch) {
-		return "refs/heads/" + branch
-	}
-	return "refs/remotes/origin/" + branch
-}
-
-func existingActivityRef(a *app, dir, branch string) string {
-	local := "refs/heads/" + branch
-	if a.git.VerifyRef(a.ctx, dir, local) {
-		return local
-	}
-	remote := "refs/remotes/origin/" + branch
-	if a.git.VerifyRef(a.ctx, dir, remote) {
-		return remote
-	}
-	return ""
 }
 
 func parseActivityLog(output io.Reader, year int, users map[string]struct{}, commits map[string]activityDay) error {

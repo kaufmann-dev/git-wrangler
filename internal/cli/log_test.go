@@ -86,7 +86,7 @@ func TestLogDefaultRefPrefersLocalDefaultBranch(t *testing.T) {
 		}
 	}}
 	a := newApp(context.Background(), runner, strings.NewReader(""), io.Discard, io.Discard)
-	ref, fallback := logDefaultRef(a, repo{dir: "repo"})
+	ref, fallback := defaultHistoryRef(a, repo{dir: "repo"})
 	if fallback {
 		t.Fatal("unexpected fallback")
 	}
@@ -311,5 +311,31 @@ func TestLogPerRepoFailureShowsSuccessesAndExitsNonzero(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "failed: could not scan log") || !strings.Contains(stderr.String(), "log failed") {
 		t.Fatalf("stderr missing failure block:\n%s", stderr.String())
+	}
+}
+
+func TestHistoryReportsHandleEmptyRepositoriesAndStaleOriginHead(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	root := t.TempDir()
+	runGitForTest(t, "", "init", "-b", "main", filepath.Join(root, "empty"))
+	stale := filepath.Join(root, "stale")
+	runGitForTest(t, "", "init", "-b", "main", stale)
+	runGitForTest(t, stale, "config", "user.name", "Test User")
+	runGitForTest(t, stale, "config", "user.email", "test@example.test")
+	commitFileForTest(t, stale, "a.txt", "a\n")
+	runGitForTest(t, stale, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+	t.Chdir(root)
+
+	for command, want := range map[string]string{"log": "add a.txt", "activity": "1 commits"} {
+		stdout, stderr, err := runRealCLIForTest([]string{command})
+		if err != nil {
+			t.Fatalf("%s failed: %v\nstderr:\n%s", command, err, stderr)
+		}
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("%s output missing %q:\n%s", command, want, stdout)
+		}
+		if strings.Contains(stderr, "WARN empty") || !strings.Contains(stderr, "WARN stale") {
+			t.Fatalf("%s should warn about the stale repository only:\n%s", command, stderr)
+		}
 	}
 }

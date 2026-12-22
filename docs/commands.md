@@ -180,7 +180,7 @@ Years render newest first with Sunday-first weeks. The default four-level scale 
 
 ### `log`
 
-`log` scans history without fetching remotes. By default it uses the repository default branch resolved through `origin/HEAD`, preferring the corresponding local branch and falling back to current `HEAD` with a warning when `origin/HEAD` is unavailable. It runs `git log -z` and parses hash, author date, and subject.
+`log` scans history without fetching remotes. By default it uses the repository default branch resolved through `origin/HEAD`, preferring the corresponding local branch and falling back to current `HEAD` with a warning when `origin/HEAD` is unavailable or points to a missing branch. Repositories without commits contribute nothing. It runs `git log -z` and parses hash, author date, and subject.
 
 Entries from all successful repositories are filtered by author date, Conventional Commit type or `other`, and exact parsed scope, then merged by author date descending. `--limit` applies after that global merge; `--limit 0` is unlimited. Conventional Commit subjects are parsed with the same validation used for AI-generated commit messages. Non-conventional subjects remain visible as `other`.
 
