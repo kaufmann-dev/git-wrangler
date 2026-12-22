@@ -161,6 +161,9 @@ func TestRemoteAwareJSONFetchFailureRowsAreSilent(t *testing.T) {
 			if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
 				t.Fatalf("invalid json: %v\n%s", err, stdout.String())
 			}
+			if strings.Contains(stdout.String(), "up to date") {
+				t.Fatalf("failed row reports a state: %s", stdout.String())
+			}
 			if doc.OK || len(doc.Repositories) != 1 || doc.Repositories[0].Error == nil {
 				t.Fatalf("unexpected json document: %+v", doc)
 			}

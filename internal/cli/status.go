@@ -139,7 +139,7 @@ func runStatusJSON(a *app, opts statusOptions) int {
 	rows := []statusJSONRepo{}
 	summary := map[string]int{"repositories": len(repos), "clean": 0, "dirty": 0, "behind": 0, "noRemote": 0, "failed": 0}
 	for _, r := range repos {
-		row := statusJSONRepo{Name: r.display, Path: r.dir, State: "clean", Tracking: "up to date"}
+		row := statusJSONRepo{Name: r.display, Path: r.dir, State: "error", Tracking: "failed"}
 		if failure, ok := fetchFailures[r.dir]; ok {
 			row.Error = &jsonError{Message: fetchFailureMessage(failure)}
 			summary["failed"]++
@@ -156,6 +156,8 @@ func runStatusJSON(a *app, opts statusOptions) int {
 			rows = append(rows, row)
 			continue
 		}
+		row.State = "clean"
+		row.Tracking = "up to date"
 		if detail.dirty {
 			row.State = "dirty"
 			summary["dirty"]++
