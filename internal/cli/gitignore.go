@@ -140,7 +140,15 @@ type gitignoreInventoryEntry struct {
 }
 
 func proposedGitignoreEntries(a *app, root string) ([]string, error) {
-	inventory, err := gitignoreInventory(root)
+	out, err := a.git.Stdout(a.ctx, root, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	if err != nil {
+		return nil, err
+	}
+	ignored := map[string]bool{}
+	for _, path := range strings.Split(out, "\x00") {
+		ignored[strings.TrimSuffix(path, "/")] = true
+	}
+	inventory, err := gitignoreInventory(root, ignored)
 	if err != nil {
 		return nil, err
 	}
@@ -151,11 +159,7 @@ func proposedGitignoreEntries(a *app, root string) ([]string, error) {
 	}
 	added := []string{}
 	for _, rule := range rules {
-		match := findGitignoreRuleMatch(inventory, rule)
-		if match == "" {
-			continue
-		}
-		if _, err := a.git.Capture(a.ctx, root, nil, "check-ignore", "-q", match); err == nil {
+		if !gitignoreRuleHasMatch(inventory, rule) {
 			continue
 		}
 		if fileContainsLine(filepath.Join(root, ".gitignore"), rule) {
@@ -166,7 +170,9 @@ func proposedGitignoreEntries(a *app, root string) ([]string, error) {
 	return added, nil
 }
 
-func gitignoreInventory(root string) ([]gitignoreInventoryEntry, error) {
+// gitignoreInventory lists what new rules could affect: everything that is not
+// ignored yet and does not belong to a nested repository.
+func gitignoreInventory(root string, ignored map[string]bool) ([]gitignoreInventoryEntry, error) {
 	entries := []gitignoreInventoryEntry{}
 	err := filepath.WalkDir(root, func(filePath string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -180,6 +186,12 @@ func gitignoreInventory(root string) ([]gitignoreInventoryEntry, error) {
 			return nil
 		}
 		if rel == ".git" || strings.HasPrefix(rel, ".git"+string(filepath.Separator)) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if ignored[filepath.ToSlash(rel)] || (d.IsDir() && fileExists(filepath.Join(filePath, ".git"))) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -298,23 +310,23 @@ func normalizeGitignoreTemplateName(name string) string {
 	return name
 }
 
-func findGitignoreRuleMatch(inventory []gitignoreInventoryEntry, rule string) string {
+func gitignoreRuleHasMatch(inventory []gitignoreInventoryEntry, rule string) bool {
 	dirOnly := strings.HasSuffix(rule, "/")
 	pattern := strings.TrimSuffix(rule, "/")
 	anchored := strings.HasPrefix(pattern, "/")
 	pattern = strings.TrimPrefix(pattern, "/")
 	if pattern == "" {
-		return ""
+		return false
 	}
 	for _, entry := range inventory {
 		if dirOnly && !entry.dir {
 			continue
 		}
 		if gitignoreRuleMatches(pattern, anchored, entry.path) {
-			return "./" + entry.path
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 func gitignoreRuleMatches(pattern string, anchored bool, filePath string) bool {

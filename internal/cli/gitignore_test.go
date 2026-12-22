@@ -25,8 +25,8 @@ func TestFixGitignoreOnlyModifiesFileWithoutStagingOrCommitting(t *testing.T) {
 			}
 			joined := strings.Join(args, " ")
 			switch joined {
-			case "check-ignore -q ./dist":
-				return "", "", errors.New("not ignored")
+			case "ls-files --others --ignored --exclude-standard --directory -z":
+				return "", "", nil
 			default:
 				if strings.HasPrefix(joined, "add ") || strings.HasPrefix(joined, "commit ") {
 					t.Fatalf("fix-gitignore should not stage or commit: %s", joined)
@@ -65,8 +65,8 @@ func TestFixGitignoreUsesNodeTemplateForPackageJSON(t *testing.T) {
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name == "git" && strings.Join(args, " ") == "check-ignore -q ./node_modules" {
-				return "", "", errors.New("not ignored")
+			if name == "git" && strings.Join(args, " ") == "ls-files --others --ignored --exclude-standard --directory -z" {
+				return "", "", nil
 			}
 			return "", "", errors.New("unexpected command")
 		},
@@ -101,8 +101,8 @@ func TestFixGitignoreDoesNotDuplicateExistingRule(t *testing.T) {
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name == "git" && strings.Join(args, " ") == "check-ignore -q ./node_modules" {
-				return "", "", errors.New("not ignored")
+			if name == "git" && strings.Join(args, " ") == "ls-files --others --ignored --exclude-standard --directory -z" {
+				return "", "", nil
 			}
 			return "", "", errors.New("unexpected command")
 		},
@@ -134,7 +134,7 @@ func TestFixGitignoreSkipsTemplateRulesWithoutMatchingFiles(t *testing.T) {
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			return "", "", errors.New("check-ignore should not run without matching files")
+			return "", "", nil
 		},
 	}
 
@@ -160,8 +160,8 @@ func TestFixGitignoreConfirmationDeclineSkipsMutation(t *testing.T) {
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name == "git" && strings.Join(args, " ") == "check-ignore -q ./node_modules" {
-				return "", "", errors.New("not ignored")
+			if name == "git" && strings.Join(args, " ") == "ls-files --others --ignored --exclude-standard --directory -z" {
+				return "", "", nil
 			}
 			return "", "", errors.New("unexpected command")
 		},
@@ -176,5 +176,39 @@ func TestFixGitignoreConfirmationDeclineSkipsMutation(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "Summary: 0 updated, 1 skipped, 0 failed") {
 		t.Fatalf("missing skipped summary:\nstdout:%s\nstderr:%s", stdout.String(), stderr.String())
+	}
+}
+
+func TestFixGitignoreLooksPastIgnoredPathsAndNestedRepositories(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	repoDir := filepath.Join(t.TempDir(), "repo")
+	runGitForTest(t, "", "init", repoDir)
+	for path, content := range map[string]string{
+		"package.json":                "{}\n",
+		".gitignore":                  "node_modules/\n",
+		"node_modules/a/dist/main.js": "x\n",
+		"web/dist/main.js":            "x\n",
+		"nested/npm-debug.log":        "x\n",
+	} {
+		file := filepath.Join(repoDir, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGitForTest(t, "", "init", filepath.Join(repoDir, "nested"))
+
+	stdout, stderr, err := runRealCLIForTest([]string{"fix-gitignore", "--repo", repoDir, "--yes"})
+	if err != nil {
+		t.Fatalf("fix-gitignore failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(repoDir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "\ndist/\n") || strings.Contains(string(data), "logs") || strings.Contains(string(data), "*.log") {
+		t.Fatalf("unexpected .gitignore:\n%s", data)
 	}
 }
