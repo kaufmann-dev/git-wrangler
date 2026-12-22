@@ -151,14 +151,10 @@ func (RealRunner) Run(ctx context.Context, dir string, env []string, name string
 	return stdout.String(), stderr.String(), err
 }
 
+// Interactive has no default timeout: the user decides when to leave an editor.
 func (RealRunner) Interactive(ctx context.Context, dir string, env []string, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if ctx == nil {
 		ctx = context.Background()
-	}
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, DefaultTimeout)
-		defer cancel()
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	configureInteractiveCommand(cmd)
