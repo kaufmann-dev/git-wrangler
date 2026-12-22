@@ -197,7 +197,8 @@ func TestConfigSetAIHeadersUsesConfigAndKeyring(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	a := newApp(context.Background(), fakeRunner{}, strings.NewReader(""), &stdout, &stderr)
-	a.creds = store
+	// Plain headers must not need a keyring.
+	a.creds = &fakeCredentialStore{err: errors.New("no keyring")}
 	cmd := newRootCommand(a)
 	cmd.SetArgs([]string{"config", "set", "ai.headers.X-Project-ID", "corp-dev-99"})
 	cmd.SetIn(a.stdin)

@@ -326,9 +326,7 @@ func runConfigSetAIHeader(a *app, cfg config.Config, opts configSetOptions) int 
 			cfg.AI.Headers = map[string]string{}
 		}
 		cfg.AI.Headers[header] = opts.value
-		cfg.AI.SecretHeaders = removeHeaderName(cfg.AI.SecretHeaders, header)
-		if err := a.creds.Delete(credentials.AIHeaderAccount(cfg.AI.Provider, header)); err != nil && !errors.Is(err, credentials.ErrNotFound) {
-			a.plainErrorf("%s", err.Error())
+		if !removeSecretHeader(a, &cfg, header) {
 			return 1
 		}
 		if err := config.Save(cfg); err != nil {
@@ -358,6 +356,20 @@ func runConfigSetAIHeader(a *app, cfg config.Config, opts configSetOptions) int 
 	return 0
 }
 
+// removeSecretHeader opens the keyring only for headers stored there, so plain
+// headers also work on systems without one.
+func removeSecretHeader(a *app, cfg *config.Config, header string) bool {
+	if !containsHeaderName(cfg.AI.SecretHeaders, header) {
+		return true
+	}
+	if err := a.creds.Delete(credentials.AIHeaderAccount(cfg.AI.Provider, header)); err != nil && !errors.Is(err, credentials.ErrNotFound) {
+		a.plainErrorf("%s", err.Error())
+		return false
+	}
+	cfg.AI.SecretHeaders = removeHeaderName(cfg.AI.SecretHeaders, header)
+	return true
+}
+
 func runConfigUnsetAIHeader(a *app, cfg config.Config, key string) int {
 	header, ok := configHeaderName(a, key)
 	if !ok {
@@ -366,9 +378,7 @@ func runConfigUnsetAIHeader(a *app, cfg config.Config, key string) int {
 	if cfg.AI.Headers != nil {
 		delete(cfg.AI.Headers, header)
 	}
-	cfg.AI.SecretHeaders = removeHeaderName(cfg.AI.SecretHeaders, header)
-	if err := a.creds.Delete(credentials.AIHeaderAccount(cfg.AI.Provider, header)); err != nil && !errors.Is(err, credentials.ErrNotFound) {
-		a.plainErrorf("%s", err.Error())
+	if !removeSecretHeader(a, &cfg, header) {
 		return 1
 	}
 	if err := config.Save(cfg); err != nil {
