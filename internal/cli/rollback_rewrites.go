@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/spf13/cobra"
 )
@@ -383,7 +384,8 @@ func rebuildRollbackRewriteBranch(a *app, dir string, branch rollbackRewriteBran
 
 func restoreBaselinedCommit(a *app, dir string, entry rewriteBaselineEntry, rewritten map[string]string) (string, error) {
 	parents, changed := remapParents(entry.CurrentParents, rewritten)
-	if !changed {
+	// The original object keeps what a rebuilt commit loses, such as its signature.
+	if !changed || slices.Equal(parents, entry.ParentSHAs) {
 		if _, err := a.git.Capture(a.ctx, dir, nil, "cat-file", "-e", entry.FirstSHA+"^{commit}"); err == nil {
 			return entry.FirstSHA, nil
 		}

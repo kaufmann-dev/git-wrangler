@@ -105,3 +105,29 @@ func TestRemoveSecretsPurgesEveryListedFile(t *testing.T) {
 		t.Fatalf("files left in history = %q", files)
 	}
 }
+
+func TestRollbackRestoresOriginalSignedCommits(t *testing.T) {
+	repoDir := newRewriteSafetyRepoForTest(t)
+	commitFileForTest(t, repoDir, "a.txt", "a\n")
+	commitFileForTest(t, repoDir, "b.txt", "b\n")
+	raw := runGitForTest(t, repoDir, "cat-file", "commit", "HEAD")
+	signed := strings.Replace(raw, "\n\n", "\ngpgsig -----BEGIN SSH SIGNATURE-----\n test\n -----END SSH SIGNATURE-----\n\n", 1)
+	object := filepath.Join(t.TempDir(), "commit")
+	if err := os.WriteFile(object, []byte(signed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	head := strings.TrimSpace(runGitForTest(t, repoDir, "hash-object", "-t", "commit", "-w", object))
+	runGitForTest(t, repoDir, "reset", "--hard", head)
+
+	for _, args := range [][]string{
+		{"rewrite-authors", "--name", "New", "--email", "new@example.test", "--no-fetch"},
+		{"rollback-rewrites"},
+	} {
+		if stdout, stderr, err := runRealCLIForTest(append(args, "--repo", repoDir, "--yes")); err != nil {
+			t.Fatalf("%s failed: %v\nstdout:\n%s\nstderr:\n%s", args[0], err, stdout, stderr)
+		}
+	}
+	if got := strings.TrimSpace(runGitForTest(t, repoDir, "rev-parse", "HEAD")); got != head {
+		t.Fatalf("rollback restored %s, want signed commit %s", got, head)
+	}
+}
