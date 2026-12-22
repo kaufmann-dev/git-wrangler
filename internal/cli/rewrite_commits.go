@@ -167,7 +167,7 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 	}
 	if errors.Is(err, ai.ErrAPICancelled) {
 		renderStatusLine(a, a.stdout, statusSkip, "stopped while sending API requests", "no history was changed")
-		return 0
+		return 1
 	}
 	if err != nil {
 		a.plainErrorf("%s", err.Error())
