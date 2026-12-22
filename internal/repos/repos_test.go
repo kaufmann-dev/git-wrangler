@@ -3,6 +3,7 @@ package repos
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -250,4 +251,61 @@ func writeFakeGitDirForTest(gitDir string) error {
 		}
 	}
 	return os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+}
+
+func TestDiscoverContinuesBesideAndBelowGitFiles(t *testing.T) {
+	root := t.TempDir()
+	super := filepath.Join(root, "super")
+	if err := writeFakeGitDirForTest(filepath.Join(super, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(root, "linked")
+	linkedGitDir := filepath.Join(super, ".git", "worktrees", "linked")
+	linkedModule := filepath.Join(linkedGitDir, "modules", "lib")
+	for path, target := range map[string]string{linked: linkedGitDir, filepath.Join(linked, "lib"): linkedModule} {
+		if err := writeFakeGitDirForTest(target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, ".git"), []byte("gitdir: "+target+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nested := filepath.Join(linked, "nested")
+	if err := writeFakeGitDirForTest(filepath.Join(nested, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	repositories, err := Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{}
+	for _, repository := range repositories {
+		dirs = append(dirs, repository.Dir)
+	}
+	if want := []string{linked, nested, super}; !slices.Equal(dirs, want) {
+		t.Fatalf("dirs = %q, want %q", dirs, want)
+	}
+}
+
+func TestDiscoverSkipsUnreadableDirectories(t *testing.T) {
+	root := t.TempDir()
+	repoDir := filepath.Join(root, "repo")
+	if err := writeFakeGitDirForTest(filepath.Join(repoDir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(root, "locked")
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	repositories, err := Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repositories) != 1 || repositories[0].Dir != repoDir {
+		t.Fatalf("repos = %#v, want only %s", repositories, repoDir)
+	}
 }

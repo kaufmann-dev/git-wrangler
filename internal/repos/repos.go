@@ -1,7 +1,9 @@
 package repos
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,6 +23,9 @@ func Discover(root string) ([]Repository, error) {
 	var found []Repository
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
+			if path != root && errors.Is(err, fs.ErrPermission) {
+				return filepath.SkipDir
+			}
 			return err
 		}
 		if !d.IsDir() {
@@ -34,7 +39,7 @@ func Discover(root string) ([]Repository, error) {
 			// Submodule checkouts belong to their superproject and sit
 			// detached at its pinned commit; only linked worktrees count.
 			if isSubmoduleGitDir(target) {
-				return filepath.SkipDir
+				return nil
 			}
 			dir := filepath.Dir(path)
 			found = append(found, Repository{
@@ -42,7 +47,7 @@ func Discover(root string) ([]Repository, error) {
 				Dir:     dir,
 				Display: DisplayName(dir),
 			})
-			return filepath.SkipDir
+			return nil
 		}
 		if d.Name() == ".git" {
 			// An empty or partial .git directory is not a repository; Git would
@@ -123,9 +128,15 @@ func gitFileTarget(path string) (string, bool) {
 
 // isSubmoduleGitDir reports whether a resolved gitdir lives below a
 // superproject's .git/modules directory, where Git stores every submodule
-// repository, nested ones included.
+// repository, nested ones included. A superproject's linked worktree keeps its
+// own copies in .git/worktrees/<name>/modules.
 func isSubmoduleGitDir(target string) bool {
-	return strings.Contains(filepath.ToSlash(filepath.Clean(target)), "/.git/modules/")
+	path := filepath.ToSlash(filepath.Clean(target))
+	if strings.Contains(path, "/.git/modules/") {
+		return true
+	}
+	_, worktree, ok := strings.Cut(path, "/.git/worktrees/")
+	return ok && strings.Contains(worktree, "/modules/")
 }
 
 // isGitDir reports whether path holds Git's repository metadata: a HEAD file
