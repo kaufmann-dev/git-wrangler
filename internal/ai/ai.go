@@ -30,11 +30,19 @@ var (
 	ErrCancelled    = errors.New("cancelled")
 	ErrAPICancelled = errors.New("api generation cancelled")
 	errOutputLimit  = errors.New("output limit reached")
-	secretAssignRe  = regexp.MustCompile("(?i)\\b(password|passwd|pwd|secret|api_key|apikey|auth_token|access_token|private_key)\\b(\\s*(?::=|:|==|=)\\s*)('[^']{8,}'|\\\"[^\\\"]{8,}\\\"|\\x60[^\\x60]{8,}\\x60|[^'\\\"\\s]{8,})")
+	secretAssignRe  = regexp.MustCompile("(?i)([a-z0-9_.-]*(?:password|passwd|pwd|secret|(?:api|access|private|secret)[_-]?key(?:_base)?|(?:auth|access)[_-]?token)\\b['\"]?)(\\s*(?::=|:|==|=>|=)\\s*)('[^']{8,}'|\"[^\"]{8,}\"|\\x60[^\\x60]{8,}\\x60|[^'\"\\s]{8,})")
+	privateKeyRe    = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*`)
+	privateKeyEndRe = regexp.MustCompile(`-----END [A-Z0-9 ]*PRIVATE KEY-----`)
 	secretPatterns  = []*regexp.Regexp{
 		regexp.MustCompile(`(['"]?)(sk-[a-zA-Z0-9_-]{20,}|sk_[a-zA-Z0-9_-]{20,})(['"]?)`),
 		regexp.MustCompile(`(['"]?)(gh[pousr]_[a-zA-Z0-9_]{20,})(['"]?)`),
-		regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
+		regexp.MustCompile(`\bgithub_pat_[a-zA-Z0-9_]{20,}`),
+		regexp.MustCompile(`\bglpat-[a-zA-Z0-9_-]{20,}`),
+		regexp.MustCompile(`\bnpm_[a-zA-Z0-9]{36}\b`),
+		regexp.MustCompile(`\bxox[abeoprs]-[a-zA-Z0-9-]{10,}`),
+		regexp.MustCompile(`\bAIza[a-zA-Z0-9_-]{35}`),
+		regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`),
+		privateKeyRe,
 		regexp.MustCompile(`(?i)(mongodb(\+srv)?|postgres(ql)?|mysql|redis)://[^@\s]+@[^\s]+`),
 		regexp.MustCompile(`(?i)Bearer\s+[a-zA-Z0-9_.-]+`),
 	}
@@ -901,7 +909,11 @@ func IsExcludedDiffPath(path string) bool {
 func RedactDiff(diffText string) string {
 	var lines []string
 	hiding := false
+	inPrivateKey := false
 	for _, line := range strings.Split(diffText, "\n") {
+		if strings.HasPrefix(line, "diff --git ") || strings.HasPrefix(line, "@@ ") {
+			inPrivateKey = false
+		}
 		if strings.HasPrefix(line, "diff --git ") {
 			paths, ok := diffPaths(line)
 			sensitive, excluded := pathGroupSafety(paths)
@@ -919,6 +931,12 @@ func RedactDiff(diffText string) string {
 		if hiding {
 			continue
 		}
+		endsPrivateKey := privateKeyEndRe.MatchString(line)
+		if inPrivateKey {
+			inPrivateKey = !endsPrivateKey
+			continue
+		}
+		inPrivateKey = privateKeyRe.MatchString(line) && !endsPrivateKey
 		lines = append(lines, RedactLine(line))
 	}
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")

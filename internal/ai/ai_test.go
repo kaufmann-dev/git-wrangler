@@ -97,6 +97,60 @@ func TestRedactLineHidesUnquotedAndBacktickSecrets(t *testing.T) {
 	}
 }
 
+func TestRedactLineHidesCommonSecretForms(t *testing.T) {
+	value := strings.Repeat("Zx9Qw7Er", 6)
+	for _, line := range []string{
+		"+      POSTGRES_PASSWORD: " + value,
+		"+DB_PASSWORD=" + value,
+		`+  "password": "` + value + `",`,
+		"+AWS_SECRET_ACCESS_KEY=" + value,
+		"+JWT_SECRET='" + value + "'",
+		`+  clientSecret = "` + value + `"`,
+		"+secret_key_base: " + value,
+		"+apiKey: " + value,
+		"+x github_pat_" + value,
+		"+x glpat-" + value,
+		"+x xoxb-" + value,
+		"+x AIza" + value,
+		`+"key": "-----BEGIN PRIVATE KEY-----\n` + value + `"`,
+	} {
+		if redacted := RedactLine(line); strings.Contains(redacted, value[:16]) || !strings.Contains(redacted, "[REDACTED]") {
+			t.Fatalf("secret was not redacted: %s", redacted)
+		}
+	}
+	for _, line := range []string{"+password: string;", "+func resetPassword(user string) error {", "+secretary := findSecretary(company)"} {
+		if redacted := RedactLine(line); redacted != line {
+			t.Fatalf("line without a secret changed to %s", redacted)
+		}
+	}
+}
+
+func TestRedactDiffHidesPrivateKeyBlocks(t *testing.T) {
+	diff := strings.Join([]string{
+		"diff --git a/deploy.yml b/deploy.yml",
+		"@@ -1 +1,5 @@",
+		"+key: |",
+		"+  -----BEGIN RSA PRIVATE KEY-----",
+		"+  MIIEowIBAAKCAQEA",
+		"+  -----END RSA PRIVATE KEY-----",
+		"+after: 1",
+		"@@ -9 +13,2 @@",
+		"+  -----BEGIN PRIVATE KEY-----",
+		"+  MIIEowIBAAKCAQEA",
+		"@@ -20 +24 @@",
+		"+visible: 2",
+	}, "\n")
+	redacted := RedactDiff(diff)
+	if strings.Contains(redacted, "MIIE") {
+		t.Fatalf("private key was sent:\n%s", redacted)
+	}
+	for _, want := range []string{"+key: |", "+after: 1", "+visible: 2"} {
+		if !strings.Contains(redacted, want) {
+			t.Fatalf("missing %q:\n%s", want, redacted)
+		}
+	}
+}
+
 func TestRedactDiffParsesQuotedAndSpacedPaths(t *testing.T) {
 	diff := strings.Join([]string{
 		`diff --git a/app/config.json b/app/config.json`,
