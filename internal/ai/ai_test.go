@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -643,7 +644,7 @@ func TestGenerateFailsBeforeConfirmationWhenContextCollectionFails(t *testing.T)
 			return "abc123\n", "", nil
 		case "git log --reverse --all --format=%H%x1f%P%x1f%B%x1e":
 			return "abc123\x1f\x1fold message\n\x1e", "", nil
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return "", "diff failed", errors.New("diff failed")
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -695,15 +696,15 @@ func TestCollectItemsScansReposConcurrentlyWithStableIDsAndStats(t *testing.T) {
 				return "a1\x1f\x1ffeat(cli): existing\n\x1ea2\x1fa1\x1fold a\n\x1e", "", nil
 			}
 			return "b1\x1f\x1fold b\n\x1e", "", nil
-		case "git diff-tree --root --no-commit-id --name-status -r a2",
-			"git diff-tree --root --no-commit-id --name-status -r b1":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r a2",
+			"git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r b1":
 			return "M\tmain.go\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r a2",
-			"git diff-tree --root --no-commit-id --numstat -r b1":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r a2",
+			"git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r b1":
 			return "1\t0\tmain.go\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a2 -- main.go":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a2 -- main.go":
 			return "diff --git a/main.go b/main.go\n+repo a\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 b1 -- main.go":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 b1 -- main.go":
 			return "diff --git a/main.go b/main.go\n+repo b\n", "", nil
 		case "git status --porcelain --untracked-files=no":
 			return "", "", nil
@@ -762,11 +763,11 @@ func TestCollectItemsSelectedHashesSkipUnselectedContext(t *testing.T) {
 			return "head\n", "", nil
 		case "git log --reverse --all --format=%H%x1f%P%x1f%B%x1e":
 			return "a1\x1f\x1ffeat(cli): existing\n\x1ea2\x1fa1\x1fold selected\n\x1ea3\x1fa2\x1fold unselected\n\x1e", "", nil
-		case "git diff-tree --root --no-commit-id --name-status -r a2":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r a2":
 			return "M\tmain.go\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r a2":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r a2":
 			return "1\t0\tmain.go\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a2 -- main.go":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a2 -- main.go":
 			return "diff --git a/main.go b/main.go\n+selected\n", "", nil
 		case "git status --porcelain --untracked-files=no":
 			return "", "", nil
@@ -799,14 +800,14 @@ func TestCollectItemsRequireScopeSkipsOnlyScopedConventionalCommits(t *testing.T
 			return "head\n", "", nil
 		case "git log --reverse --all --format=%H%x1f%P%x1f%B%x1e":
 			return "a1\x1f\x1ffeat(cli): scoped\n\x1ea2\x1fa1\x1ffeat: scopeless\n\x1ea3\x1fa2\x1fplain message\n\x1e", "", nil
-		case "git diff-tree --root --no-commit-id --name-status -r a2",
-			"git diff-tree --root --no-commit-id --name-status -r a3":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r a2",
+			"git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r a3":
 			return "M\tmain.go\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r a2",
-			"git diff-tree --root --no-commit-id --numstat -r a3":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r a2",
+			"git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r a3":
 			return "1\t0\tmain.go\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a2 -- main.go",
-			"git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a3 -- main.go":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a2 -- main.go",
+			"git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a3 -- main.go":
 			return "diff --git a/main.go b/main.go\n+change\n", "", nil
 		case "git status --porcelain --untracked-files=no":
 			return "", "", nil
@@ -880,11 +881,11 @@ func TestCollectItemsSkipsAutoGeneratedCommits(t *testing.T) {
 				"a2\x1fa1 f1\x1fMerge branch 'main' of https://github.com/sus-amogus/amogus.css into main\n\x1e" +
 				"a3\x1fa2\x1fRevert \"feat(cli): add thing\"\n\nThis reverts commit a1.\n\x1e" +
 				"a4\x1fa3\x1ffixup! feat(cli): add thing\n\x1e", "", nil
-		case "git diff-tree --root --no-commit-id --name-status -r a1":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r a1":
 			return "M\tmain.go\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r a1":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r a1":
 			return "1\t0\tmain.go\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a1 -- main.go":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 a1 -- main.go":
 			return "diff --git a/main.go b/main.go\n+change\n", "", nil
 		case "git status --porcelain --untracked-files=no":
 			return "", "", nil
@@ -1108,21 +1109,21 @@ func TestBuildContextIncludesChangeSummaryMetadata(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return strings.Join([]string{
 				"M\tinternal/cli/commit.go",
 				"A\tdocs/commands.md",
 				"M\t.env",
 				"M\tnode_modules/pkg/index.js",
 			}, "\n") + "\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 			return strings.Join([]string{
 				"10\t2\tinternal/cli/commit.go",
 				"3\t1\tdocs/commands.md",
 				"1\t0\t.env",
 				"50\t0\tnode_modules/pkg/index.js",
 			}, "\n") + "\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- internal/cli/commit.go docs/commands.md":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- internal/cli/commit.go docs/commands.md":
 			return strings.Join([]string{
 				"diff --git a/internal/cli/commit.go b/internal/cli/commit.go",
 				"+semantic source change",
@@ -1165,11 +1166,11 @@ func TestBuildStagedContextPreservesSummaryWhenDiffIsTruncated(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff --cached --name-status":
+		case "git -c core.quotePath=false diff --cached --name-status":
 			return "M\tfile.txt\n", "", nil
-		case "git diff --cached --numstat":
+		case "git -c core.quotePath=false diff --cached --numstat":
 			return "2\t1\tfile.txt\n", "", nil
-		case "git diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
+		case "git -c core.quotePath=false diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
 			return largeDiff, "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1201,11 +1202,11 @@ func TestBuildStagedContextIsNotTruncatedAtLegacyDefault(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff --cached --name-status":
+		case "git -c core.quotePath=false diff --cached --name-status":
 			return "M\tfile.txt\n", "", nil
-		case "git diff --cached --numstat":
+		case "git -c core.quotePath=false diff --cached --numstat":
 			return "250\t0\tfile.txt\n", "", nil
-		case "git diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
+		case "git -c core.quotePath=false diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
 			return largeDiff, "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1230,9 +1231,9 @@ func TestBuildContextBoundsStreamedDiffCollection(t *testing.T) {
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 			joined := name + " " + strings.Join(args, " ")
 			switch joined {
-			case "git diff-tree --root --no-commit-id --name-status -r abc123":
+			case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 				return "M\tmain.go\n", "", nil
-			case "git diff-tree --root --no-commit-id --numstat -r abc123":
+			case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 				return "100000\t0\tmain.go\n", "", nil
 			default:
 				return "", "", errors.New("unexpected command: " + joined)
@@ -1240,7 +1241,7 @@ func TestBuildContextBoundsStreamedDiffCollection(t *testing.T) {
 		},
 		stream: func(ctx context.Context, dir string, env []string, name string, args []string, consume func(io.Reader) error) error {
 			joined := name + " " + strings.Join(args, " ")
-			if joined != "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- main.go" {
+			if joined != "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- main.go" {
 				return errors.New("unexpected stream command: " + joined)
 			}
 			return consume(reader)
@@ -1285,9 +1286,9 @@ func TestBuildContextSkipsShowForSensitiveOnlyCommit(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return "M\t.env\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 			return "1\t0\t.env\n", "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1307,9 +1308,9 @@ func TestBuildContextSkipsShowForExcludedOnlyCommit(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return "M\tnode_modules/pkg/index.js\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 			return "1\t0\tnode_modules/pkg/index.js\n", "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1332,11 +1333,11 @@ func TestBuildContextShowsOnlyVisiblePathsForMixedStaticCommit(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return "M\tindex.html\nM\tassets/js/pixi.min.js\nA\tassets/img/photo.webp\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 			return "1\t0\tindex.html\n5000\t0\tassets/js/pixi.min.js\n-\t-\tassets/img/photo.webp\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- index.html":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- index.html":
 			return "diff --git a/index.html b/index.html\n+visible content\n", "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1359,11 +1360,11 @@ func TestBuildContextPreservesVisiblePathWithSpaces(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return "M\tpages/about me.html\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 			return "1\t0\tpages/about me.html\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- pages/about me.html":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- pages/about me.html":
 			return "diff --git a/pages/about me.html b/pages/about me.html\n+visible content\n", "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1383,9 +1384,9 @@ func TestBuildContextSkipsDiffForSensitiveRenameSource(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return "R100\t.env\tconfig.txt\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 			return "1\t0\tconfig.txt\n", "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1405,11 +1406,11 @@ func TestBuildContextIncludesNormalRenameDiff(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff-tree --root --no-commit-id --name-status -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --name-status -r abc123":
 			return "R100\told.txt\tnew.txt\n", "", nil
-		case "git diff-tree --root --no-commit-id --numstat -r abc123":
+		case "git -c core.quotePath=false diff-tree --root --no-commit-id --numstat -r abc123":
 			return "1\t0\tnew.txt\n", "", nil
-		case "git show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- new.txt":
+		case "git -c core.quotePath=false show --format= --no-color --no-ext-diff --find-renames --find-copies --unified=3 abc123 -- new.txt":
 			return "diff --git a/old.txt b/new.txt\n+visible content\n", "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -1429,9 +1430,9 @@ func TestBuildStagedContextSkipsDiffForExcludedOnlyChanges(t *testing.T) {
 	gitClient := git.New(fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 		joined := name + " " + strings.Join(args, " ")
 		switch joined {
-		case "git diff --cached --name-status":
+		case "git -c core.quotePath=false diff --cached --name-status":
 			return "M\tvendor/pkg/file.go\n", "", nil
-		case "git diff --cached --numstat":
+		case "git -c core.quotePath=false diff --cached --numstat":
 			return "1\t0\tvendor/pkg/file.go\n", "", nil
 		default:
 			return "", "", errors.New("unexpected command: " + joined)
@@ -2181,5 +2182,38 @@ func TestProcessItemsEmitsSingleRetrySummary(t *testing.T) {
 		!strings.Contains(retryDetails[0], "HTTP 429: rate limit exceeded") ||
 		!strings.Contains(retryDetails[0], "AI response was incomplete JSON") {
 		t.Fatalf("retry summary missing aggregated reasons: %q", retryDetails[0])
+	}
+}
+
+func TestBuildContextIncludesFilesWithNonASCIINames(t *testing.T) {
+	repoDir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.test"}, args...)...)
+		cmd.Dir = repoDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init")
+	for name, content := range map[string]string{"größe.go": "package visible\n", "schlüssel.pem": "hidden key\n"} {
+		if err := os.WriteFile(filepath.Join(repoDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit("add", "-A")
+	staged, err := BuildStagedContextWithEnv(context.Background(), git.New(nil), repoDir, "repo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runGit("commit", "-m", "add files")
+	committed, err := buildContext(context.Background(), git.New(nil), repoDir, "repo", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, contextText := range []string{staged, committed} {
+		if !strings.Contains(contextText, "+package visible") || strings.Contains(contextText, "hidden key") {
+			t.Fatalf("unexpected context:\n%s", contextText)
+		}
 	}
 }

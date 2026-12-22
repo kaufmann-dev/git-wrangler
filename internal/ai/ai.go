@@ -472,11 +472,11 @@ func aiScanWorkerCount(repoCount int) int {
 }
 
 func buildContext(ctx context.Context, gitClient git.Client, repoDir, repoName, commitHash string) (string, error) {
-	nameStatus, err := gitClient.Stdout(ctx, repoDir, nil, "diff-tree", "--root", "--no-commit-id", "--name-status", "-r", commitHash)
+	nameStatus, err := gitClient.Stdout(ctx, repoDir, nil, "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-status", "-r", commitHash)
 	if err != nil {
 		return "", fmt.Errorf("read changed files: %w", err)
 	}
-	numstat, err := gitClient.Stdout(ctx, repoDir, nil, "diff-tree", "--root", "--no-commit-id", "--numstat", "-r", commitHash)
+	numstat, err := gitClient.Stdout(ctx, repoDir, nil, "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--numstat", "-r", commitHash)
 	if err != nil {
 		return "", fmt.Errorf("read change stats: %w", err)
 	}
@@ -486,7 +486,7 @@ func buildContext(ctx context.Context, gitClient git.Client, repoDir, repoName, 
 	diffText := hiddenDiffMarker(nameStatus)
 	paths := visibleDiffPaths(nameStatus)
 	if len(paths) > 0 {
-		args := append([]string{"show", "--format=", "--no-color", "--no-ext-diff", "--find-renames", "--find-copies", "--unified=3", commitHash, "--"}, paths...)
+		args := append([]string{"-c", "core.quotePath=false", "show", "--format=", "--no-color", "--no-ext-diff", "--find-renames", "--find-copies", "--unified=3", commitHash, "--"}, paths...)
 		diffText, err = limitedGitStdout(ctx, gitClient, repoDir, nil, maxSingleCommitContextChars, args...)
 		if err != nil {
 			return "", fmt.Errorf("read diff: %w", err)
@@ -542,11 +542,11 @@ func pathGroupSafety(paths []string) (sensitive bool, excluded bool) {
 }
 
 func BuildStagedContextWithEnv(ctx context.Context, gitClient git.Client, repoDir, repoName string, env []string) (string, error) {
-	nameStatus, err := gitClient.Stdout(ctx, repoDir, env, "diff", "--cached", "--name-status")
+	nameStatus, err := gitClient.Stdout(ctx, repoDir, env, "-c", "core.quotePath=false", "diff", "--cached", "--name-status")
 	if err != nil {
 		return "", fmt.Errorf("read changed files: %w", err)
 	}
-	numstat, err := gitClient.Stdout(ctx, repoDir, env, "diff", "--cached", "--numstat")
+	numstat, err := gitClient.Stdout(ctx, repoDir, env, "-c", "core.quotePath=false", "diff", "--cached", "--numstat")
 	if err != nil {
 		return "", fmt.Errorf("read change stats: %w", err)
 	}
@@ -556,7 +556,7 @@ func BuildStagedContextWithEnv(ctx context.Context, gitClient git.Client, repoDi
 	diffText := hiddenDiffMarker(nameStatus)
 	paths := visibleDiffPaths(nameStatus)
 	if len(paths) > 0 {
-		args := append([]string{"diff", "--cached", "--no-color", "--no-ext-diff", "--find-renames", "--find-copies", "--unified=3", "--"}, paths...)
+		args := append([]string{"-c", "core.quotePath=false", "diff", "--cached", "--no-color", "--no-ext-diff", "--find-renames", "--find-copies", "--unified=3", "--"}, paths...)
 		diffText, err = limitedGitStdout(ctx, gitClient, repoDir, env, maxSingleCommitContextChars, args...)
 		if err != nil {
 			return "", fmt.Errorf("read diff: %w", err)

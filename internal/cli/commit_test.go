@@ -103,11 +103,11 @@ func TestCommitStagesSkipsCommitsAndReportsSummary(t *testing.T) {
 				return "", "", nil
 			case tempIndex && repoName == "dirty" && joined == "diff --cached --quiet":
 				return "", "", errors.New("dirty")
-			case tempIndex && repoName == "dirty" && joined == "diff --cached --name-status":
+			case tempIndex && repoName == "dirty" && joined == "-c core.quotePath=false diff --cached --name-status":
 				return "M\tfile.txt\n", "", nil
-			case tempIndex && repoName == "dirty" && joined == "diff --cached --numstat":
+			case tempIndex && repoName == "dirty" && joined == "-c core.quotePath=false diff --cached --numstat":
 				return "1\t0\tfile.txt\n", "", nil
-			case tempIndex && repoName == "dirty" && joined == "diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
+			case tempIndex && repoName == "dirty" && joined == "-c core.quotePath=false diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
 				return "diff --git a/file.txt b/file.txt\n+hello\n", "", nil
 			case !tempIndex && repoName == "dirty" && joined == "commit -m feat(dirty): update file -m Co-authored-by: Local Coauthor <local@example.test>":
 				commits = append(commits, joined)
@@ -180,11 +180,11 @@ func TestCommitWithBodyUsesSecondCommitMessageFlag(t *testing.T) {
 				return "", "", nil
 			case tempIndex && joined == "diff --cached --quiet":
 				return "", "", errors.New("dirty")
-			case tempIndex && joined == "diff --cached --name-status":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --name-status":
 				return "M\tfile.txt\n", "", nil
-			case tempIndex && joined == "diff --cached --numstat":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --numstat":
 				return "1\t0\tfile.txt\n", "", nil
-			case tempIndex && joined == "diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
 				return "diff --git a/file.txt b/file.txt\n+hello\n", "", nil
 			case !tempIndex && strings.HasPrefix(joined, "commit "):
 				commitArgs = append(commitArgs, joined)
@@ -251,11 +251,11 @@ func TestCommitInvalidOutputRetriesAndDoesNotCommit(t *testing.T) {
 				return "", "", errors.New("should not stage real index")
 			case tempIndex && joined == "diff --cached --quiet":
 				return "", "", errors.New("dirty")
-			case tempIndex && joined == "diff --cached --name-status":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --name-status":
 				return "M\tfile.txt\n", "", nil
-			case tempIndex && joined == "diff --cached --numstat":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --numstat":
 				return "1\t0\tfile.txt\n", "", nil
-			case tempIndex && joined == "diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
 				return "diff --git a/file.txt b/file.txt\n+hello\n", "", nil
 			case !tempIndex && strings.HasPrefix(joined, "commit "):
 				committed = true
@@ -325,11 +325,11 @@ func TestCommitCancelBeforeAPIDoesNotStageRealIndex(t *testing.T) {
 				return "", "", errors.New("should not stage real index")
 			case tempIndex && joined == "diff --cached --quiet":
 				return "", "", errors.New("dirty")
-			case tempIndex && joined == "diff --cached --name-status":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --name-status":
 				return "M\tfile.txt\n", "", nil
-			case tempIndex && joined == "diff --cached --numstat":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --numstat":
 				return "1\t0\tfile.txt\n", "", nil
-			case tempIndex && joined == "diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
+			case tempIndex && joined == "-c core.quotePath=false diff --cached --no-color --no-ext-diff --find-renames --find-copies --unified=3 -- file.txt":
 				return "diff --git a/file.txt b/file.txt\n+hello\n", "", nil
 			case !tempIndex && strings.HasPrefix(joined, "commit "):
 				committed = true
