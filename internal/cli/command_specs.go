@@ -361,7 +361,7 @@ func commandSpecs() []commandSpec {
 				},
 				{
 					use:   "unset <key>",
-					short: "Unset a stored credential.",
+					short: "Unset a config value or stored credential.",
 					args:  cobra.ExactArgs(1),
 					run:   runConfigUnsetCommand,
 				},

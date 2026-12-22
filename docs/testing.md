@@ -93,6 +93,8 @@ GitHub CI owns broader verification:
 - `go test ./...`
 - `go test -race ./...`
 - `go vet ./...`
+- `staticcheck ./...`
+- `unparam ./...`
 - `govulncheck ./...`
 - `goreleaser release --snapshot --clean`
 - release archive, completion, Homebrew cask, and Scoop manifest smoke checks
