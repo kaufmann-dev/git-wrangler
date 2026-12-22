@@ -100,7 +100,10 @@ func TestEnvBuildsTokenAndHost(t *testing.T) {
 	if got := Env("tok", ""); !reflect.DeepEqual(got, []string{"GH_TOKEN=tok"}) {
 		t.Fatalf("token only = %#v", got)
 	}
-	if got := Env("tok", "git.example.com"); !reflect.DeepEqual(got, []string{"GH_TOKEN=tok", "GH_HOST=git.example.com"}) {
+	if got := Env("tok", "acme.ghe.com"); !reflect.DeepEqual(got, []string{"GH_TOKEN=tok", "GH_HOST=acme.ghe.com"}) {
+		t.Fatalf("env = %#v", got)
+	}
+	if got := Env("tok", "git.example.com"); !reflect.DeepEqual(got, []string{"GH_ENTERPRISE_TOKEN=tok", "GH_HOST=git.example.com"}) {
 		t.Fatalf("token+host = %#v", got)
 	}
 }

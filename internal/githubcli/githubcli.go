@@ -2,6 +2,7 @@ package githubcli
 
 import (
 	"context"
+	"strings"
 
 	"github.com/kaufmann-dev/git-wrangler/internal/run"
 )
@@ -34,11 +35,22 @@ func Env(token, host string) []string {
 	if token == "" {
 		return nil
 	}
-	env := []string{"GH_TOKEN=" + token}
+	variable := "GH_TOKEN"
+	if isEnterpriseServer(host) {
+		variable = "GH_ENTERPRISE_TOKEN"
+	}
+	env := []string{variable + "=" + token}
 	if host != "" {
 		env = append(env, "GH_HOST="+host)
 	}
 	return env
+}
+
+// isEnterpriseServer mirrors gh, which ignores GH_TOKEN for every host other
+// than github.com, subdomains of ghe.com, and github.localhost.
+func isEnterpriseServer(host string) bool {
+	host = strings.ToLower(host)
+	return host != "" && host != "github.com" && host != "github.localhost" && !strings.HasSuffix(host, ".ghe.com")
 }
 
 // UnauthenticatedEnv prevents inherited token variables from turning public

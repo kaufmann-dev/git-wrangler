@@ -306,7 +306,7 @@ On successful repository rollback, affected branch refs move to rebuilt heads, t
 
 `init` owns GitHub device authentication. It prints the one-time code and verification URL before an explicit Enter prompt through the shared prompt session, attempts to open the URL with the platform browser launcher, and continues waiting when no browser is available. The server-provided device-code expiration is the authentication timeout, and command cancellation stops the prompt or wait immediately.
 
-GitHub credentials resolve only from `GIT_WRANGLER_GITHUB_TOKEN` or Git Wrangler's keyring account. `GH_TOKEN` is used only as an outbound transport variable when Git Wrangler invokes `gh`; inbound `GH_TOKEN` is ignored.
+GitHub credentials resolve only from `GIT_WRANGLER_GITHUB_TOKEN` or Git Wrangler's keyring account. `GH_TOKEN`, or `GH_ENTERPRISE_TOKEN` for GitHub Enterprise Server hosts, is used only as an outbound transport variable when Git Wrangler invokes `gh`; inbound `GH_TOKEN` is ignored.
 
 `init` checks keyring availability before secret-related prompts. When unavailable, it skips GitHub OAuth and AI API-key entry, still saves prompted GitHub host and AI provider/base URL/model values, and exits successfully. Warnings explain that secure credential storage is unavailable and secret setup was skipped without exposing backend keyring errors. Missing GitHub auth is reported with `GIT_WRANGLER_GITHUB_TOKEN` guidance. Missing AI auth is reported with `GIT_WRANGLER_AI_API_KEY` guidance, plus `OPENAI_API_KEY` for the OpenAI provider.
 
