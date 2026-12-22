@@ -18,7 +18,7 @@ case "$COUNT" in
 esac
 
 GW="$TMPDIR_ROOT/git-wrangler"
-go build -o "$GW" "$ROOT/cmd/git-wrangler" || exit 1
+(cd "$ROOT" && go build -o "$GW" ./cmd/git-wrangler) || exit 1
 
 git_config() {
     git -C "$1" config user.email "bench@example.com"
@@ -41,13 +41,13 @@ done
 if command -v hyperfine >/dev/null 2>&1; then
     (
         cd "$TMPDIR_ROOT" || exit 1
-        hyperfine --warmup 1 "$GW status >/dev/null 2>&1"
+        hyperfine --warmup 1 "$GW status --no-fetch >/dev/null 2>&1"
     )
 else
     start=$(date +%s)
     (
         cd "$TMPDIR_ROOT" || exit 1
-        "$GW" status >/dev/null 2>&1
+        "$GW" status --no-fetch >/dev/null 2>&1
     )
     end=$(date +%s)
     printf "status over %s repos: %ss\n" "$COUNT" "$((end - start))"
