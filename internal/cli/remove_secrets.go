@@ -162,6 +162,7 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 	rewritten := 0
+	withOrigin := 0
 	applyFailed := 0
 	for _, result := range results {
 		r := result.apply.repo
@@ -173,6 +174,9 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 				continue
 			}
 			rewritten++
+			if originURL(a, r.dir) != "" {
+				withOrigin++
+			}
 			continue
 		}
 		renderErrorBlock(a, r.display+": rewrite failed", outputOrError(result.output, result.err))
@@ -181,6 +185,9 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 		}
 		status = 1
 		applyFailed++
+	}
+	if withOrigin > 0 {
+		renderWarning(a, "The removed files stay on origin until every affected branch and tag is force-pushed. Run git-wrangler fetch, then git-wrangler push --force, which pushes only the checked-out branch.")
 	}
 	renderSummary(a,
 		summaryCount{label: "rewritten", value: rewritten, color: a.ui.Green},

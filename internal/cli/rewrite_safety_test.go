@@ -81,6 +81,7 @@ func TestHistoryRewritesKeepUncommittedChanges(t *testing.T) {
 
 func TestRemoveSecretsPurgesEveryListedFile(t *testing.T) {
 	repoDir := newRewriteSafetyRepoForTest(t)
+	runGitForTest(t, repoDir, "remote", "add", "origin", "https://example.test/repo.git")
 	secrets := []string{".env", ".config/gcloud/legacy/x/adc.json", "schlüssel/größe.pem", "it's a \"key\".pem"}
 	for _, secret := range secrets {
 		commitFileForTest(t, repoDir, secret, "secret "+secret+"\n")
@@ -98,6 +99,9 @@ func TestRemoveSecretsPurgesEveryListedFile(t *testing.T) {
 	stdout, stderr, err := runRealCLIForTest([]string{"remove-secrets", "--repo", repoDir, "--no-fetch", "--yes"})
 	if err != nil {
 		t.Fatalf("remove-secrets failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "Run git-wrangler fetch, then git-wrangler push --force") {
+		t.Fatalf("missing push instructions:\n%s", stderr)
 	}
 	for _, secret := range append(secrets, "merged.pem") {
 		if !strings.Contains(stdout, "  "+secret+"\n") {
