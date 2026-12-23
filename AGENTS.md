@@ -28,7 +28,7 @@ Long-running bulk phases should report progress to stderr with the shared progre
 
 `internal/repos` also owns exact repository resolution for `--repo`. It accepts normal worktrees and valid linked-worktree or submodule `.git` files, rejects non-repositories and bare repositories, and does not recurse below the supplied path.
 
-`internal/git` owns Git subprocess behavior, including `git-filter-repo` detection and history rewrite helper execution. Support both `git-filter-repo` and `git filter-repo`, preferring the standalone executable.
+`internal/git` owns Git subprocess behavior, including `git-filter-repo` detection and history rewrite helper execution. Support both `git-filter-repo` and `git filter-repo`, preferring the standalone executable. Git run with `-C <repo>` resolves relative path arguments inside that repository, so pass absolute paths for files such as bundles.
 
 `internal/config` owns non-secret JSON config at the user config path.
 
