@@ -354,7 +354,7 @@ Plain `--window HH:MM-HH:MM` is applied uniformly to every targeted repository a
 
 ### `rollback-rewrites`
 
-`rollback-rewrites` requires `git`, does not require `git-filter-repo`, does not fetch, and skips repositories with no shared baseline. It reads `.git/git-wrangler/baseline/manifest.json` and bundle layers from `.git/git-wrangler/baseline/bundles/`. Invalid or incomplete baseline storage fails the repository before mutation.
+`rollback-rewrites` requires `git`, does not require `git-filter-repo`, does not fetch, and counts repositories with no shared baseline as unchanged. It reads `.git/git-wrangler/baseline/manifest.json` and bundle layers from `.git/git-wrangler/baseline/bundles/`. Invalid or incomplete baseline storage fails the repository before mutation.
 
 Rollback requires a clean working tree before restoring any repository. It previews local branch refs that contain baselined commits, reports baselined and unbaselined commits on affected branches, warns that rollback is local-only, and prompts once. Remote propagation requires `git-wrangler push --force`.
 
