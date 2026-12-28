@@ -108,7 +108,7 @@ func TestRemoteCommandsUseShortGitTimeout(t *testing.T) {
 	}{
 		{name: "pull", args: []string{"pull", "--rebase"}, gitArgs: "pull --rebase", output: "Already up to date.\n", expected: "Summary: 0 updated, 1 up to date, 0 failed"},
 		{name: "fetch", args: []string{"fetch", "--prune"}, gitArgs: "fetch --prune origin", output: "   1111111..2222222  main -> origin/main\n", expected: "OK repo: 1 ref updated\nSummary: 1 updated, 0 up to date, 0 failed"},
-		{name: "push", args: []string{"push", "--force"}, gitArgs: "push --porcelain --force-with-lease origin HEAD", output: "+\tHEAD:refs/heads/main\t1111111...2222222 (forced update)\n", expected: "OK repo: force-pushed main\nSummary: 1 pushed, 0 up to date, 0 failed"},
+		{name: "push", args: []string{"push", "--force"}, gitArgs: "push --porcelain --force-with-lease --force-if-includes origin HEAD", output: "+\tHEAD:refs/heads/main\t1111111...2222222 (forced update)\n", expected: "OK repo: force-pushed main\nSummary: 1 pushed, 0 up to date, 0 failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tempGitRepos(t, "repo")

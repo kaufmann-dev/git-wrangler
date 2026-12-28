@@ -112,7 +112,7 @@ func commandSpecs() []commandSpec {
 			group: "remote",
 			run:   runPush,
 			flags: joinFlags(targetFlags(), flags{
-				boolFlag("force", "Use --force-with-lease."),
+				boolFlag("force", "Force-push, but never over remote commits this branch did not contain."),
 				boolFlag("force-unsafe", "Use raw --force after confirmation."),
 			}, confirmationFlags()),
 			guided: guidedSpec{

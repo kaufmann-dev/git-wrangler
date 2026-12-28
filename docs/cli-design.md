@@ -157,6 +157,8 @@ Detect changes from Git state, not from its wording: `pull` compares HEAD before
 
 `push --force-unsafe` lists its repositories, asks once, and remains sequential.
 
+When `push --force` is rejected because `origin` has commits the branch never contained, replace Git's advice to pull, which would merge the old history back after a rewrite.
+
 ### `clone`
 
 Show GitHub auth source once when auth is used. When secure credential storage is unavailable, hide backend errors and direct authenticated cloning to `GIT_WRANGLER_GITHUB_TOKEN`; public cloning continues without auth. Clone up to eight repositories at once, and report them in listing order. Empty repository listings are successful no-ops with a zero summary. Print an `OK` line per clone, count directories that already exist, and print failures.

@@ -207,7 +207,9 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 	workers := remoteWorkerLimit
 	switch {
 	case opts.force:
-		pushArgs = []string{"push", "--porcelain", "--force-with-lease", "origin", "HEAD"}
+		// Rewrites fetch first, so the lease alone would accept overwriting
+		// remote commits that the branch never contained.
+		pushArgs = []string{"push", "--porcelain", "--force-with-lease", "--force-if-includes", "origin", "HEAD"}
 	case opts.forceUnsafe:
 		pushArgs = []string{"push", "--porcelain", "--force", "origin", "HEAD"}
 		workers = 1
@@ -278,12 +280,22 @@ func describePush(a *app, dir, output string) (detail string, upToDate bool) {
 }
 
 // readablePushOutput drops the machine-readable parts of a failed porcelain push.
+// Git advises to pull when origin has unknown commits, which would merge the old
+// history back after a rewrite, so that advice is replaced.
 func readablePushOutput(output string) string {
+	unknownCommits := strings.Contains(output, "(remote ref updated since checkout)")
 	lines := []string{}
 	for _, line := range splitLines(output) {
-		if line != "Done" {
-			lines = append(lines, strings.ReplaceAll(line, "\t", " "))
+		if line == "Done" || (unknownCommits && strings.HasPrefix(line, "hint:")) {
+			continue
 		}
+		lines = append(lines, strings.ReplaceAll(line, "\t", " "))
+	}
+	if unknownCommits {
+		lines = append(lines,
+			"origin has commits that this branch never contained. A force push would delete them.",
+			"To keep them, run git-wrangler rollback-rewrites, then git-wrangler pull, and rewrite again.",
+			"To delete them, use --force-unsafe.")
 	}
 	return strings.Join(lines, "\n")
 }

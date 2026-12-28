@@ -97,13 +97,13 @@ Without a keyring, set the credentials as environment variables instead:
 
 ### Remote Operations
 
-| Command                                                         | What it does                                              |
-| --------------------------------------------------------------- | --------------------------------------------------------- |
-| [`clone`](https://wrangler.kaufmann.dev/docs/clone)             | Clone multiple GitHub repositories for a user or org.     |
-| [`fetch`](https://wrangler.kaufmann.dev/docs/fetch)             | Fetch origin updates. Use `--prune` to prune stale refs.  |
-| [`pull`](https://wrangler.kaufmann.dev/docs/pull)               | Pull latest changes for every discovered repository.      |
-| [`push`](https://wrangler.kaufmann.dev/docs/push)               | Push local commits to origin. `--force` uses lease-based. |
-| [`rename-repo`](https://wrangler.kaufmann.dev/docs/rename-repo) | Rename GitHub repositories through `gh`.                  |
+| Command                                                         | What it does                                             |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| [`clone`](https://wrangler.kaufmann.dev/docs/clone)             | Clone multiple GitHub repositories for a user or org.    |
+| [`fetch`](https://wrangler.kaufmann.dev/docs/fetch)             | Fetch origin updates. Use `--prune` to prune stale refs. |
+| [`pull`](https://wrangler.kaufmann.dev/docs/pull)               | Pull latest changes for every discovered repository.     |
+| [`push`](https://wrangler.kaufmann.dev/docs/push)               | Push local commits to origin. `--force` after a rewrite. |
+| [`rename-repo`](https://wrangler.kaufmann.dev/docs/rename-repo) | Rename GitHub repositories through `gh`.                 |
 
 ### Local Operations
 
@@ -181,7 +181,7 @@ git-wrangler rewrite-coauthors remove --trailer Claude-Session
 | Confirmation     | Destructive commands ask first; without a terminal they fail unless you pass `--yes`   |
 | Secrets          | Sensitive files and common secret patterns are redacted before anything goes to the AI |
 | Commits          | Files are staged only after valid AI messages are available                            |
-| Force push       | `push --force` uses `--force-with-lease`; a raw force push needs `--force-unsafe`      |
+| Force push       | `push --force` never deletes remote commits you have not seen; `--force-unsafe` does   |
 | Failures         | One failing repository does not stop the others; the run still exits with an error     |
 | Undo             | `rollback-rewrites` undoes all history rewrites and keeps commits made in between      |
 | `remove-secrets` | Cannot be rolled back and clears the rollback data of earlier rewrites                 |
