@@ -148,24 +148,27 @@ Without a keyring, set the credentials as environment variables instead:
 
 ## AI Agents
 
-Install the skill once, here for Claude Code:
+Start your agent, for example Claude Code or Codex, in the folder with your repositories and tell it
+to use Git Wrangler:
 
-```bash
-gh skill install kaufmann-dev/git-wrangler git-wrangler --agent claude-code --scope user
-```
-
-Use `--agent codex` for Codex; `gh skill install --help` lists the others. Then start the agent in
-the folder with your repositories and say what you want:
-
-- "Find all commits in my repositories that do not follow conventions and rewrite them."
-- "Remove all coauthors from my commits."
+- "Use git-wrangler to find all commits in my repositories that do not follow conventions and rewrite
+  them."
+- "Use git-wrangler to remove all coauthors from my commits."
 
 The agent previews the change, applies it, force-pushes the rewritten repositories, and reports the
 result. It writes commit messages itself, so you need no API key. `git-wrangler help agents` shows
 the guide it follows.
 
-To limit it, say so in your request, for example "only show me what would change". A permission rule
-is stricter. This one in `~/.claude/settings.json` makes Claude Code ask before every push:
+Optional: with the skill, the agent knows about Git Wrangler by itself, so you can leave out "use
+git-wrangler". Use `--agent codex` for Codex:
+
+```bash
+gh skill install kaufmann-dev/git-wrangler git-wrangler --agent claude-code --scope user
+```
+
+To limit the agent, say so in your request, for example "only show me what would change". A
+permission rule is stricter. This one in `~/.claude/settings.json` makes Claude Code ask before every
+push:
 
 ```json
 {
