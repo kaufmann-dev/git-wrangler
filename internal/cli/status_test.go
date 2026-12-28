@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kaufmann-dev/git-wrangler/internal/repos"
 )
 
 func TestStatusRow(t *testing.T) {
@@ -210,4 +214,39 @@ func stripColor(s string) string {
 	s = strings.ReplaceAll(s, "\x1b[2m", "")  // dim/muted
 	s = strings.ReplaceAll(s, "\x1b[0m", "")  // reset
 	return s
+}
+
+func TestEqualNamesShowParentFolders(t *testing.T) {
+	targets := []repo{}
+	for _, dir := range []string{"api", "work/api", "a/x/web", "b/x/web", "b/y/web", "docs", "/abs/tool", "tool"} {
+		targets = append(targets, repo{dir: dir, display: repos.DisplayName(dir)})
+	}
+	distinguishNames(targets)
+	names := []string{}
+	for _, target := range targets {
+		names = append(names, target.display)
+	}
+	if want := []string{"api", "work/api", "a/x/web", "b/x/web", "y/web", "docs", "abs/tool", "tool"}; !slices.Equal(names, want) {
+		t.Fatalf("names = %q, want %q", names, want)
+	}
+}
+
+func TestJSONKeepsFolderNames(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	root := t.TempDir()
+	for _, name := range []string{"home/api", "work/api"} {
+		dir := filepath.Join(root, name)
+		runGitForTest(t, "", "init", "--quiet", dir)
+	}
+	t.Chdir(root)
+	for _, command := range []string{"status", "info", "review"} {
+		stdout, _, err := runRealCLIForTest([]string{command})
+		if err != nil || (command != "review" && (!strings.Contains(stdout, "home/api") || !strings.Contains(stdout, "work/api"))) {
+			t.Fatalf("%s: %v\n%s", command, err, stdout)
+		}
+		stdout, _, err = runRealCLIForTest([]string{command, "--json"})
+		if err != nil || strings.Count(stdout, `"name":"api"`) != 2 || !strings.Contains(stdout, `"path":"work/api"`) {
+			t.Fatalf("%s --json: %v\n%s", command, err, stdout)
+		}
+	}
 }

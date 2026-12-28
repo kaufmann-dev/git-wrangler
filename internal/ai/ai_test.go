@@ -448,6 +448,31 @@ func TestRequestBatchSendsCustomHeaders(t *testing.T) {
 	}
 }
 
+// Two repositories with the same name are shown with their parent folders, which
+// can name a client or a private project.
+func TestRequestsContainOnlyTheFolderName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if strings.Contains(string(body), "secret-client") || !strings.Contains(string(body), "Repository: api") {
+			t.Errorf("request = %s", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"messages\":[{\"id\":\"c000001\",\"subject\":\"feat: add thing\"}]}"}}]}`)
+	}))
+	defer server.Close()
+	const name = "secret-client/api"
+	_, err := requestBatch(context.Background(), []item{{
+		ID: "c000001", RepoName: name, Hash: "abcdef123456",
+		Context: buildContextText(name, "abcdef123456", "M\tmain.go", "1\t0\tmain.go", "Diff", "+x", requestContext),
+	}}, Config{BaseURL: server.URL, Model: "test-model", APIKey: "key", Timeout: time.Second}, 1, maxRequestContextChars)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRequestBatchUsesJSONResponseFormat(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {

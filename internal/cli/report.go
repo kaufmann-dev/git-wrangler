@@ -82,7 +82,7 @@ type report struct {
 func (rep *report) set(change repoChange, status rowStatus, detail, problem string) {
 	index := slices.IndexFunc(rep.rows, func(row reportRow) bool { return row.Path == change.repo.dir })
 	if index < 0 {
-		rep.rows = append(rep.rows, reportRow{Name: change.repo.display, Path: change.repo.dir, Status: status})
+		rep.rows = append(rep.rows, reportRow{Name: change.repo.folder(), Path: change.repo.dir, Status: status})
 		index = len(rep.rows) - 1
 	}
 	row := &rep.rows[index]

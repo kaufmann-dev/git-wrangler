@@ -107,7 +107,7 @@ func runInfoJSON(a *app, opts infoOptions) int {
 		Error         *jsonError           `json:"error,omitempty"`
 	}
 	results := parallelRepos(a.ctx, repos, func(r repo) infoJSONRepo {
-		row := infoJSONRepo{Name: r.display, Path: r.dir, HasLicense: fileExists(filepath.Join(r.dir, "LICENSE"))}
+		row := infoJSONRepo{Name: r.folder(), Path: r.dir, HasLicense: fileExists(filepath.Join(r.dir, "LICENSE"))}
 		if failure, ok := fetchFailures[r.dir]; ok {
 			row.Error = &jsonError{Message: fetchFailureMessage(a, failure)}
 			return row

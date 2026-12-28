@@ -15,6 +15,7 @@ import (
 	"github.com/kaufmann-dev/git-wrangler/internal/credentials"
 	"github.com/kaufmann-dev/git-wrangler/internal/git"
 	"github.com/kaufmann-dev/git-wrangler/internal/githubcli"
+	"github.com/kaufmann-dev/git-wrangler/internal/repos"
 	"github.com/kaufmann-dev/git-wrangler/internal/run"
 	"github.com/kaufmann-dev/git-wrangler/internal/ui"
 	"github.com/kaufmann-dev/git-wrangler/internal/version"
@@ -42,9 +43,16 @@ type app struct {
 }
 
 type repo struct {
-	gitDir  string
-	dir     string
+	gitDir string
+	dir    string
+	// display is the folder name, with parent folders if another repository of
+	// the same command has the same name.
 	display string
+}
+
+// folder is the plain folder name, which JSON uses as the name.
+func (r repo) folder() string {
+	return repos.DisplayName(r.dir)
 }
 
 type exitError struct {

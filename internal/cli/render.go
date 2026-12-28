@@ -32,6 +32,9 @@ type tableColumn struct {
 	max    int
 }
 
+// repositoryColumnWidth leaves room for the parent folders of equal names.
+const repositoryColumnWidth = 50
+
 // darkBackground is a variable so tests can choose the palette.
 var darkBackground = ui.DarkBackground
 

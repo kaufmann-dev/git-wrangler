@@ -703,7 +703,8 @@ func trimPartialLine(text string) string {
 func buildContextText(repoName, commitRef, nameStatus, numstat, diffLabel, diffText string, limit contextLimit) string {
 	prefixSections := []string{}
 	if repoName != "" {
-		prefixSections = append(prefixSections, "Repository: "+repoName)
+		// A name with parent folders must not leave the computer in full.
+		prefixSections = append(prefixSections, "Repository: "+filepath.Base(repoName))
 		if commitRef != "" {
 			prefixSections = append(prefixSections, "Commit: "+commitRef)
 		}
@@ -1533,7 +1534,7 @@ func requestBatch(ctx context.Context, batch []item, cfg Config, attempt int, re
 	for i, item := range batch {
 		commits = append(commits, map[string]string{
 			"id":         item.ID,
-			"repository": item.RepoName,
+			"repository": filepath.Base(item.RepoName),
 			"commit":     shortHash(item.Hash, 12),
 			"context":    contexts[i],
 		})

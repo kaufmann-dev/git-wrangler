@@ -135,7 +135,7 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 	for _, candidate := range candidates {
 		tableRows = append(tableRows, []string{candidate.repo.display, opts.oldBranch, opts.newBranch})
 	}
-	renderTable(a, []tableColumn{{header: "Repository", max: 30}, {header: "Old branch"}, {header: "New branch"}}, tableRows)
+	renderTable(a, []tableColumn{{header: "Repository", max: repositoryColumnWidth}, {header: "Old branch"}, {header: "New branch"}}, tableRows)
 	fmt.Fprintln(a.stdout)
 	renderWarning(a, fmt.Sprintf("This operation will rename local branches in %s.", repositoryCount(len(candidates))))
 	changes := changesOf(candidates, func(scan renameBranchScan) repoChange {

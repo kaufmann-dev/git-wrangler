@@ -29,6 +29,7 @@ func reviewOptionsFromCommand(cmd *cobra.Command) reviewOptions {
 }
 
 type reviewResult struct {
+	display    string
 	Name       string                 `json:"name"`
 	Path       string                 `json:"path"`
 	Comparison gitclient.Comparison   `json:"comparison"`
@@ -80,7 +81,7 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 		return fatal(codeCancelled, errors.New("operation cancelled"))
 	}
 	collect := func(r repo) reviewResult {
-		row := reviewResult{Name: r.display, Path: r.dir, Comparison: gitclient.Comparison{State: "unavailable"}}
+		row := reviewResult{Name: r.folder(), display: r.display, Path: r.dir, Comparison: gitclient.Comparison{State: "unavailable"}}
 		record := func(err error) {
 			if err != nil {
 				if row.Error == nil {
@@ -148,7 +149,7 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 		if opts.json.enabled || (!changed && r.Unpushed != nil && r.Error == nil) {
 			continue
 		}
-		renderRepoHeader(a, r.Name)
+		renderRepoHeader(a, r.display)
 		renderReviewSection(a, "Staged", r.Staged, false)
 		renderReviewSection(a, "Unstaged", r.Unstaged, false)
 		renderReviewSection(a, "Untracked", r.Untracked, false)
@@ -170,7 +171,7 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 		}
 		fmt.Fprintln(a.stdout)
 		if r.Error != nil {
-			renderErrorBlock(a, r.Name+": could not complete review", r.Error.Message)
+			renderErrorBlock(a, r.display+": could not complete review", r.Error.Message)
 		}
 	}
 	code := 0

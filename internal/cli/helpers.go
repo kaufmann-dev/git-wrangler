@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -93,7 +94,9 @@ func codeOf(err error) errorCode {
 // below the current directory when none is named.
 func resolveRepositoryTargets(a *app, names []string) ([]repo, error) {
 	if len(names) == 0 {
-		return findGitRepositories(a, ".")
+		found, err := findGitRepositories(a, ".")
+		distinguishNames(found)
+		return found, err
 	}
 	targets := make([]repo, 0, len(names))
 	seen := map[string]bool{}
@@ -107,7 +110,28 @@ func resolveRepositoryTargets(a *app, names []string) ([]repo, error) {
 			targets = append(targets, repo{gitDir: r.GitDir, dir: r.Dir, display: r.Display})
 		}
 	}
+	distinguishNames(targets)
 	return targets, nil
+}
+
+// distinguishNames puts as many parent folders before equal names as it takes
+// to tell the repositories apart.
+func distinguishNames(targets []repo) {
+	for folders, changed := 2, true; changed; folders++ {
+		uses := map[string]int{}
+		for _, target := range targets {
+			uses[target.display]++
+		}
+		changed = false
+		for i, target := range targets {
+			parts := strings.Split(filepath.ToSlash(target.dir), "/")
+			if uses[target.display] < 2 || len(parts) < folders {
+				continue
+			}
+			targets[i].display = strings.Join(parts[len(parts)-folders:], "/")
+			changed = true
+		}
+	}
 }
 
 // selectRepositories loads the repositories a command works on. When the list

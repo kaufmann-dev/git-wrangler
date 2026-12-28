@@ -90,7 +90,7 @@ func runStatus(a *app, cmd *cobra.Command, args []string) int {
 		totalNoRemote += row.noRemote
 	}
 
-	renderTable(a, []tableColumn{{header: "Repository", max: 30}, {header: "State"}, {header: "Tracking"}}, slices.Concat(failedRows, attentionRows, cleanRows))
+	renderTable(a, []tableColumn{{header: "Repository", max: repositoryColumnWidth}, {header: "State"}, {header: "Tracking"}}, slices.Concat(failedRows, attentionRows, cleanRows))
 	fmt.Fprintln(a.stdout)
 	renderSummary(a,
 		summaryCount{label: "clean", value: totalClean, color: a.ui.Green},
@@ -130,7 +130,7 @@ func runStatusJSON(a *app, opts statusOptions) int {
 	rows := []statusJSONRepo{}
 	summary := map[string]int{"repositories": len(repos), "clean": 0, "dirty": 0, "behind": 0, "noRemote": 0, "failed": 0}
 	for _, r := range repos {
-		row := statusJSONRepo{Name: r.display, Path: r.dir, State: "error", Tracking: "failed"}
+		row := statusJSONRepo{Name: r.folder(), Path: r.dir, State: "error", Tracking: "failed"}
 		if failure, ok := fetchFailures[r.dir]; ok {
 			row.Error = &jsonError{Message: fetchFailureMessage(a, failure)}
 			summary["failed"]++
@@ -242,10 +242,6 @@ func statusRow(a *app, r repo) (statusTableRow, error) {
 		return statusTableRow{}, err
 	}
 
-	name := r.display
-	if len(name) > 30 {
-		name = truncate(name, 30)
-	}
 	state := a.ui.Green + "clean" + a.ui.Reset
 	dirty := 0
 	if detail.dirty {
@@ -278,7 +274,7 @@ func statusRow(a *app, r repo) (statusTableRow, error) {
 	if detail.hasUpstream {
 		tracking += " (" + reviewPath(detail.comparison.Target) + ")"
 	}
-	return statusTableRow{name: name, state: state, tracking: tracking, dirty: dirty, behind: behind, noRemote: noRemote, upToDate: dirty == 0 && detail.hasUpstream && detail.ahead == 0 && detail.behind == 0}, nil
+	return statusTableRow{name: r.display, state: state, tracking: tracking, dirty: dirty, behind: behind, noRemote: noRemote, upToDate: dirty == 0 && detail.hasUpstream && detail.ahead == 0 && detail.behind == 0}, nil
 }
 
 func originComparisonLabel(c gitclient.Comparison) string {

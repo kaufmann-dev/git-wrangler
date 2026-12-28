@@ -33,6 +33,8 @@ JSON mode writes exactly one JSON document to stdout, also for errors, and nothi
 
 An error names the repository, says in plain words what happened, and gives the next step, on one line if possible: `ERROR api: you and origin both have new commits; run git-wrangler pull --rebase --repo api`.
 
+Call a repository by its folder name. If a command works on several with the same name, put as many parent folders before it as it takes to tell them apart: `projects/homebrew-tap` and `kaufmann-dev/homebrew-tap`. JSON keeps the plain folder name in `name`, because `path` is unique, and so do AI requests, because parent folders can be private.
+
 Never pass on what Git or `git-filter-repo` prints without looking at it. Their messages address somebody who works in one repository by hand, and their advice can do harm: after a history rewrite, "use git pull" merges the old commits back. Translate known failures in `explainRemoteFailure`. For unknown ones, keep the real error message, and drop hints, progress, and Python tracebacks. If the subprocess printed nothing, show the underlying error text.
 
 ## Visual Language

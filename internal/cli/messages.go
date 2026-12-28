@@ -391,7 +391,7 @@ func runCommitSuppliedMessages(a *app, opts commitOptions) int {
 		return finishReport(a, "committed", "unchanged")
 	}
 	if opts.confirmation.listsTargets() {
-		renderTable(a, []tableColumn{{header: "Repository", max: 30}, {header: "Message"}}, rows)
+		renderTable(a, []tableColumn{{header: "Repository", max: repositoryColumnWidth}, {header: "Message"}}, rows)
 		fmt.Fprintln(a.stdout)
 	}
 	warnUnconventional(a, unconventional, len(planned))
