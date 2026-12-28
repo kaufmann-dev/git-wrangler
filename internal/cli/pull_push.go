@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -218,6 +219,14 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 	pushArgs = append(pushArgs, "origin", "HEAD")
 	results := parallelReposWithWorkersProgress(a.ctx, repos, workers, newProgress(a, "Pushing repositories", len(repos)), func(r repo) pushResult {
 		out, err := captureRemoteGit(a, r.dir, pushArgs...)
+		if err != nil && opts.force && strings.Contains(out, "(remote ref updated since checkout)") {
+			// Git ignores the state before the oldest entry of the branch's log.
+			// If it held everything on origin, replace exactly that version.
+			if origin := inspectOrigin(a, r.dir); origin.onlyThere > 0 && origin.neverHere == 0 {
+				lease := fmt.Sprintf("--force-with-lease=refs/heads/%s:%s", origin.branch, origin.tip)
+				out, err = captureRemoteGit(a, r.dir, slices.Replace(slices.Clone(pushArgs), 2, 4, lease)...)
+			}
+		}
 		result := pushResult{repo: r, out: out, err: err}
 		if err == nil {
 			result.pushDescription = describePush(a, r.dir, out)

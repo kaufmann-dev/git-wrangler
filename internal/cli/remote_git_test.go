@@ -186,6 +186,35 @@ func TestPushRecognizesRewriteThatDroppedTheNewestCommit(t *testing.T) {
 	assertFailureOutput(t, stderr, []string{"ERROR repo: this branch was rewritten after its last push; run git-wrangler push --force --repo "})
 }
 
+// Git deletes log entries after some time and then no longer knows that the
+// branch once contained the commits on origin.
+func TestForcePushWorksAfterGitExpiredTheLog(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	clone, origin := cloneWithOriginForTest(t, t.TempDir(), "repo")
+	runGitForTest(t, clone, "reflog", "expire", "--expire=now", "--all")
+	runGitForTest(t, clone, "commit", "--quiet", "--amend", "--allow-empty", "-m", "rewritten")
+	runGitForTest(t, clone, "commit", "--quiet", "--amend", "--allow-empty", "-m", "rewritten again")
+
+	_, stderr, err := runRealCLIForTest([]string{"push", "--repo", clone})
+	assertExitCode(t, err, 1)
+	assertFailureOutput(t, stderr, []string{"ERROR repo: this branch was rewritten after its last push; run git-wrangler push --force --repo "})
+
+	stdout, stderr, err := runRealCLIForTest([]string{"push", "--force", "--dry-run", "--repo", clone})
+	if err != nil || !strings.Contains(stdout, "would force-push main") {
+		t.Fatalf("dry run: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if subject := runGitForTest(t, origin, "log", "-1", "--format=%s", "main"); strings.TrimSpace(subject) != "first" {
+		t.Fatalf("dry run changed origin to %q", subject)
+	}
+	stdout, stderr, err = runRealCLIForTest([]string{"push", "--force", "--repo", clone})
+	if err != nil || !strings.Contains(stdout, "OK repo: force-pushed main") {
+		t.Fatalf("push: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if subject := runGitForTest(t, origin, "log", "-1", "--format=%s", "main"); strings.TrimSpace(subject) != "rewritten again" {
+		t.Fatalf("origin has %q", subject)
+	}
+}
+
 func TestMissingRemoteIsNoFailure(t *testing.T) {
 	failureWorkspace(t)
 	for _, args := range [][]string{{"pull"}, {"fetch"}, {"push"}, {"reset", "--yes"}} {
