@@ -110,7 +110,7 @@ Without a keyring, set the credentials as environment variables instead:
 
 | Command                                                             | What it does                                                |
 | ------------------------------------------------------------------- | ----------------------------------------------------------- |
-| [`commit`](https://wrangler.kaufmann.dev/docs/commit)               | Generate and create one AI Conventional Commit per repo.    |
+| [`commit`](https://wrangler.kaufmann.dev/docs/commit)               | Commit in every changed repo, with AI messages or your own. |
 | [`fix-gitignore`](https://wrangler.kaufmann.dev/docs/fix-gitignore) | Add missing common generated-file patterns to `.gitignore`. |
 | [`license`](https://wrangler.kaufmann.dev/docs/license)             | Add, replace, or remove standard license files.             |
 | [`rename-branch`](https://wrangler.kaufmann.dev/docs/rename-branch) | Rename a branch across repositories.                        |
@@ -125,7 +125,7 @@ Without a keyring, set the credentials as environment variables instead:
 | [`remove-secrets`](https://wrangler.kaufmann.dev/docs/remove-secrets)       | Purge sensitive files from Git history.                           |
 | [`rewrite-authors`](https://wrangler.kaufmann.dev/docs/rewrite-authors)     | Rewrite author and committer identity.                            |
 | [`rewrite-coauthors`](https://wrangler.kaufmann.dev/docs/rewrite-coauthors) | Add, replace, or remove coauthor trailers in history.             |
-| [`rewrite-commits`](https://wrangler.kaufmann.dev/docs/rewrite-commits)     | Generate AI Conventional Commit messages, then rewrite history.   |
+| [`rewrite-commits`](https://wrangler.kaufmann.dev/docs/rewrite-commits)     | Rewrite commit messages, with AI messages or your own.            |
 | [`rewrite-dates`](https://wrangler.kaufmann.dev/docs/rewrite-dates)         | Redistribute commit dates, optionally inside one time window.     |
 | [`rewrite-hours`](https://wrangler.kaufmann.dev/docs/rewrite-hours)         | Move commit times into a uniform daily time window.               |
 | [`rollback-rewrites`](https://wrangler.kaufmann.dev/docs/rollback-rewrites) | Roll back Git Wrangler history rewrites from the shared baseline. |

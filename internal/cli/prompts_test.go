@@ -573,7 +573,7 @@ func TestGuidedSchemasCoverEveryBehaviorFlagAndExcludeMetaFlags(t *testing.T) {
 		want := []string{}
 		cmd.Flags().VisitAll(func(flag *pflag.Flag) {
 			switch flag.Name {
-			case "guided", "yes", "dry-run", "json", "diff":
+			case "guided", "yes", "dry-run", "json", "diff", "messages":
 				return
 			default:
 				want = append(want, flag.Name)

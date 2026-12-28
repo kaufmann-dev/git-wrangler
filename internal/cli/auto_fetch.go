@@ -13,8 +13,8 @@ func refreshOrigin(a *app, repos []repo) []originRefreshResult {
 	})
 }
 
-// refreshFailuresByDir leaves out repositories without an origin: there is
-// nothing to refresh, and the reports show them as having no remote.
+// refreshFailuresByDir leaves out repositories without an origin, because there
+// is nothing to refresh.
 func refreshFailuresByDir(a *app, results []originRefreshResult) map[string]originRefreshResult {
 	failures := map[string]originRefreshResult{}
 	for _, result := range results {
@@ -38,18 +38,16 @@ func refreshOriginForRewriteOptions(a *app, opts fetchOptions, repos []repo) boo
 	if interrupted(a) {
 		return false
 	}
-	failed := 0
-	for _, result := range results {
-		if result.err == nil {
-			continue
-		}
-		reportRemoteGitFailure(a, result.repo, "fetch", result.out, result.err)
-		failed++
-	}
-	if failed == 0 {
+	failures := refreshFailuresByDir(a, results)
+	if len(failures) == 0 {
 		return true
 	}
-	renderSummary(a, summaryCount{label: "fetch failed", value: failed, color: a.ui.Red})
+	for _, result := range results {
+		if _, failed := failures[result.repo.dir]; failed {
+			reportRemoteGitFailure(a, result.repo, "fetch", result.out, result.err)
+		}
+	}
+	renderSummary(a, summaryCount{label: "fetch failed", value: len(failures), color: a.ui.Red})
 	message := "fetching origin failed, so nothing was changed. Use --no-fetch only when local remote-tracking refs are acceptable."
 	renderStatusLine(a, a.stderr, statusWarn, message, "")
 	a.report.stop(codeFailed, message)

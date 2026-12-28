@@ -136,11 +136,12 @@ func commandSpecs() []commandSpec {
 		},
 		{
 			use:   "commit",
-			short: "Generate and create one Conventional Commit per changed repository.",
+			short: "Create one commit per changed repository, with messages from AI or a file.",
 			group: "local",
 			run:   runCommit,
 			flags: joinFlags(targetFlags(), aiRequestFlags(), flags{
 				boolFlag("body", "Generate commit message bodies."),
+				messagesFlag("Use the messages in this JSON Lines file, or - for stdin, instead of the built-in AI. Each line has path and message."),
 				stringArrayFlag("coauthor", "Append a Name <email> Co-authored-by trailer. Repeatable."),
 			}, confirmationFlags(), jsonFlags()),
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedPositiveInt("rpm", "Requests per minute"), guidedPositiveInt("concurrency", "Concurrent API requests"), guidedPositiveInt("timeout", "Timeout seconds"), guidedBool("body", "Generate message bodies"), guidedRepeatable("coauthor", "Coauthors")}},
@@ -274,7 +275,7 @@ func commandSpecs() []commandSpec {
 		},
 		{
 			use:   "rewrite-commits",
-			short: "Generate Conventional Commit messages with an OpenAI-compatible endpoint.",
+			short: "Rewrite commit messages, with messages from AI or a file.",
 			group: "history",
 			run:   runRewriteCommits,
 			flags: joinFlags(targetFlags(), fetchControlFlags(), rewriteSelectionFlags(), flags{
@@ -283,6 +284,7 @@ func commandSpecs() []commandSpec {
 				boolFlag("skip-conventional", "Skip commits that already use Conventional Commits."),
 				boolFlag("require-scope", "Skip only Conventional Commits that also have a scope; implies --skip-conventional."),
 				boolFlag("body", "Generate commit message bodies."),
+				messagesFlag("Use the messages in this JSON Lines file, or - for stdin, instead of the built-in AI. Each line has path, commit, and message."),
 				boolFlag("remove-coauthors", "Remove Co-authored-by trailers from rewritten commits."),
 			}, confirmationFlags(), jsonFlags()),
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch"), guidedRepeatable("author", "Author emails"), guidedString("rewrite-after", "Current author date on or after"), guidedString("rewrite-before", "Current author date before"), guidedPositiveInt("batch-size", "Maximum commits per API request"), guidedPositiveInt("rpm", "Requests per minute"), guidedPositiveInt("concurrency", "Concurrent API requests"), guidedPositiveInt("timeout", "Timeout seconds"), guidedBool("skip-conventional", "Skip conventional commits"), guidedBool("require-scope", "Skip only scoped conventional commits"), guidedBool("body", "Generate message bodies"), guidedBool("remove-coauthors", "Remove coauthors")}},

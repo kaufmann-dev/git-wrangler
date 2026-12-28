@@ -274,22 +274,27 @@ func Coauthors(message string) []Identity {
 }
 
 // MergeGenerated appends the original valid trailer entries to a generated
-// subject/body. When removeCoauthors is set, only Co-authored-by entries are
-// omitted.
+// subject/body, except those it already repeats. When removeCoauthors is set,
+// original Co-authored-by entries are omitted.
 func MergeGenerated(oldMessage, generated string, removeCoauthors bool) string {
-	parsed := Parse(oldMessage)
+	generated = strings.TrimSpace(generated)
+	present := map[string]bool{}
+	separator := "\n\n"
+	for _, entry := range Parse(generated).Entries {
+		present[entry.Raw] = true
+		separator = "\n"
+	}
 	rows := []string{}
-	for _, entry := range parsed.Entries {
-		if removeCoauthors && isCoauthor(entry) {
+	for _, entry := range Parse(oldMessage).Entries {
+		if removeCoauthors && isCoauthor(entry) || present[entry.Raw] {
 			continue
 		}
 		rows = append(rows, entry.Raw)
 	}
-	generated = strings.TrimSpace(generated)
 	if len(rows) == 0 {
 		return generated
 	}
-	return generated + "\n\n" + strings.Join(rows, "\n")
+	return generated + separator + strings.Join(rows, "\n")
 }
 
 // AddCoauthors appends identities whose email is not already represented by a

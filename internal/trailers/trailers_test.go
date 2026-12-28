@@ -122,6 +122,14 @@ func TestRemoveTrailersDropsMatchingKeys(t *testing.T) {
 	}
 }
 
+func TestMergeGeneratedDoesNotRepeatTrailers(t *testing.T) {
+	old := "old\n\nReviewed-by: R <r@example.test>\nCo-authored-by: C <c@example.test>"
+	got := MergeGenerated(old, "fix: new\n\nCloses: #1\nReviewed-by: R <r@example.test>", false)
+	if want := "fix: new\n\nCloses: #1\nReviewed-by: R <r@example.test>\nCo-authored-by: C <c@example.test>"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestMergeGeneratedPreservesOrRemovesOnlyCoauthors(t *testing.T) {
 	old := "old subject\n\nold body\n\nSigned-off-by: A <a@example.test>\nco-authored-BY: B <b@example.test>"
 	got := MergeGenerated(old, "feat(cli): new subject\n\nnew body", false)

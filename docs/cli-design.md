@@ -179,6 +179,8 @@ Show GitHub auth source once when auth is used. When secure credential storage i
 
 ### `commit`
 
+With `--messages`, check the file, list each repository with its new subject, prompt once, and commit. Send nothing and need no AI settings. Otherwise:
+
 Prepare AI commit context with progress. Before network calls, print a data-send notice containing endpoint, model, repository count, automatic bounded context, computed API batch count, content description, and secret handling. When `--coauthor` is present, state that coauthor identities are appended locally and never sent to the endpoint. List the repositories, then prompt on stderr. Show API progress with inline retry/detail text, then commit creation progress. Print the subject of each new commit, failures, and the summary.
 
 ### `fix-gitignore`
@@ -222,6 +224,8 @@ Validate configured extra path globs before dependency checks, fetches, scans, p
 Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before the destructive notice, prompt, or mutation. `--no-fetch` prints a warning before continuing. `--author`, `--rewrite-after`, and `--rewrite-before` filter by current author email and date before preview and baseline capture. Print a concise destructive notice with repository count, new identity, and commit filter, then list the repositories with their commit counts. Warn and prompt once. Apply with progress. Print results, origin-restore warnings, and failures, and summarize.
 
 ### `rewrite-commits`
+
+With `--messages`, check the whole file before fetching or reading more than necessary, name every bad line, and show samples of the new messages before the destructive warning and prompt. Send nothing and need no AI settings. Otherwise:
 
 Validate AI settings, refresh `origin` unless `--no-fetch` is set, apply optional current-author-date bounds, then use phases for repository scanning, commit scanning, API requests, generated preview, destructive warning/prompt, and applying rewrites. Fetch failures stop before scanning or AI requests. `--no-fetch` prints a warning before scanning and before the normal AI data-send confirmation path. Out-of-range commits must not be included in AI context or API requests. Preserve the original final Git trailer block, including folding, order, and unrelated trailer keys, when merging each generated subject/body. `--remove-coauthors` removes only case-insensitive `Co-authored-by` entries from commits that otherwise receive a generated message. Retry details must stay inline or in clean progress logs, never interleaved with durable output. The data-send notice lists each repository with its number of commits. Keep the generated plan preview, and list the repositories with their commit counts before the rewrite prompt.
 

@@ -1916,6 +1916,39 @@ func FormatMessage(message Message) string {
 	return subject + "\n\n" + body
 }
 
+// Rewrite is a commit with a message from outside the API.
+type Rewrite struct {
+	Repo Repository
+	Hash string
+	Old  string
+	New  string
+}
+
+// PlanMessages plans given messages like generated ones. The rewrites of one
+// repository must follow each other.
+func PlanMessages(rewrites []Rewrite, workDir string, removeCoauthors bool) (*Plan, error) {
+	items := make([]item, 0, len(rewrites))
+	messages := make(map[string]Message, len(rewrites))
+	repoIndex := 0
+	for i, rewrite := range rewrites {
+		if i > 0 && rewrite.Repo.Dir != rewrites[i-1].Repo.Dir {
+			repoIndex++
+		}
+		id := fmt.Sprintf("m%06d", i+1)
+		items = append(items, item{
+			ID:         id,
+			RepoIndex:  repoIndex,
+			RepoDir:    rewrite.Repo.Dir,
+			RepoName:   rewrite.Repo.Name,
+			RepoGitDir: rewrite.Repo.GitDir,
+			Hash:       rewrite.Hash,
+			OldMessage: rewrite.Old,
+		})
+		messages[id] = Message{Subject: rewrite.New}
+	}
+	return buildPlan(items, messages, workDir, removeCoauthors)
+}
+
 // buildPlan keeps the trailers of every old message and leaves out commits that
 // already have the new one.
 func buildPlan(items []item, results map[string]Message, workDir string, removeCoauthors bool) (*Plan, error) {

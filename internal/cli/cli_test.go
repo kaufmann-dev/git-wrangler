@@ -103,7 +103,7 @@ func TestCommandSurfaceMatchesExpected(t *testing.T) {
 	}{
 		{name: "activity", group: "utility", flags: strings.Fields("all global-scale guided json repo user year")},
 		{name: "clone", group: "remote", flags: strings.Fields("dry-run guided into json limit user visibility")},
-		{name: "commit", group: "local", flags: strings.Fields("body coauthor concurrency dry-run guided json repo rpm timeout yes")},
+		{name: "commit", group: "local", flags: strings.Fields("body coauthor concurrency dry-run guided json messages repo rpm timeout yes")},
 		{name: "config", group: "utility"},
 		{name: "doctor", group: "utility", flags: strings.Fields("json")},
 		{name: "fetch", group: "remote", flags: strings.Fields("guided json prune repo")},
@@ -121,7 +121,7 @@ func TestCommandSurfaceMatchesExpected(t *testing.T) {
 		{name: "review", group: "local", flags: strings.Fields("diff guided json no-fetch repo")},
 		{name: "rewrite-authors", group: "history", flags: strings.Fields("author dry-run email guided json name no-fetch repo rewrite-after rewrite-before yes")},
 		{name: "rewrite-coauthors", group: "history"},
-		{name: "rewrite-commits", group: "history", flags: strings.Fields("author batch-size body concurrency dry-run guided json no-fetch remove-coauthors repo require-scope rewrite-after rewrite-before rpm skip-conventional timeout yes")},
+		{name: "rewrite-commits", group: "history", flags: strings.Fields("author batch-size body concurrency dry-run guided json messages no-fetch remove-coauthors repo require-scope rewrite-after rewrite-before rpm skip-conventional timeout yes")},
 		{name: "rewrite-dates", group: "history", flags: strings.Fields("author days dry-run end-date frequency guided json no-fetch repo rewrite-after rewrite-before seed spread start-date until window yes")},
 		{name: "rewrite-hours", group: "history", flags: strings.Fields("author dry-run guided json no-fetch repo rewrite-after rewrite-before window yes")},
 		{name: "rollback-rewrites", group: "history", flags: strings.Fields("dry-run guided json repo yes")},

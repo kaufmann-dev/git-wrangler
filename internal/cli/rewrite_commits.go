@@ -21,6 +21,7 @@ type rewriteCommitsOptions struct {
 	skipConventional bool
 	requireScope     bool
 	removeCoauthors  bool
+	messages         string
 }
 
 func rewriteCommitsOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteCommitsOptions, bool) {
@@ -39,6 +40,10 @@ func rewriteCommitsOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteCommit
 		skipConventional: boolFlagValue(cmd, "skip-conventional"),
 		requireScope:     boolFlagValue(cmd, "require-scope"),
 		removeCoauthors:  boolFlagValue(cmd, "remove-coauthors"),
+	}
+	var ok bool
+	if opts.messages, ok = messageFileFromCommand(a, cmd); !ok {
+		return rewriteCommitsOptions{}, false
 	}
 	if opts.requireScope {
 		opts.skipConventional = true
@@ -63,6 +68,9 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 	opts, ok := rewriteCommitsOptionsFromCommand(a, cmd)
 	if !ok {
 		return 1
+	}
+	if opts.messages != "" {
+		return runRewriteSuppliedMessages(a, opts)
 	}
 	settings, ok := loadAISettings(a)
 	if !ok {

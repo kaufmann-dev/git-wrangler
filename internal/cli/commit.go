@@ -19,18 +19,12 @@ type commitAIChange struct {
 	input ai.GenerationInput
 }
 
-type commitAICommitResult struct {
-	change   commitAIChange
-	out      string
-	err      error
-	stageErr bool
-}
-
 type commitOptions struct {
 	target       targetOptions
 	confirmation confirmationOptions
 	ai           aiRequestOptions
 	coauthors    []trailers.Identity
+	messages     string
 }
 
 func commitOptionsFromCommand(a *app, cmd *cobra.Command) (commitOptions, bool) {
@@ -45,6 +39,10 @@ func commitOptionsFromCommand(a *app, cmd *cobra.Command) (commitOptions, bool) 
 		return commitOptions{}, false
 	}
 	opts.coauthors = coauthors
+	var ok bool
+	if opts.messages, ok = messageFileFromCommand(a, cmd); !ok {
+		return commitOptions{}, false
+	}
 	for _, check := range []error{
 		validatePositiveIntFlag("rpm", opts.ai.rpm),
 		validatePositiveIntFlag("concurrency", opts.ai.concurrency),
@@ -63,6 +61,9 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 	opts, ok := commitOptionsFromCommand(a, cmd)
 	if !ok {
 		return 1
+	}
+	if opts.messages != "" {
+		return runCommitSuppliedMessages(a, opts)
 	}
 	settings, ok := loadAISettings(a)
 	if !ok {
@@ -162,33 +163,41 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 		return finishReport(a, "committed", "unchanged")
 	}
 
-	commitResults := parallelItemsWithWorkersProgress(a.ctx, changes, gitMutationWorkerCount(len(changes)), newProgress(a, "Creating AI commits", len(changes)), func(change commitAIChange) (string, string) {
-		return change.repo.display, change.repo.display
-	}, func(change commitAIChange) commitAICommitResult {
+	commitArgs := map[string][]string{}
+	for i, change := range changes {
 		message := messages[change.input.ID]
+		commitArgs[change.repo.dir] = commitMessageArgs(message, opts.ai.body, opts.coauthors)
+		planned[i].detail = message.Subject
+		planned[i].messages = []messageChange{{To: ai.FormatMessage(message)}}
+	}
+	return createCommits(a, planned, func(change repoChange) []string { return commitArgs[change.repo.dir] })
+}
+
+// createCommits commits all changes in each repository.
+func createCommits(a *app, planned []repoChange, commitArgs func(repoChange) []string) int {
+	type commitResult struct {
+		problem string
+		output  string
+		err     error
+	}
+	results := parallelItemsWithWorkersProgress(a.ctx, planned, gitMutationWorkerCount(len(planned)), newProgress(a, "Creating commits", len(planned)), func(change repoChange) (string, string) {
+		return change.repo.display, change.repo.display
+	}, func(change repoChange) commitResult {
 		if out, err := a.git.Capture(a.ctx, change.repo.dir, nil, "add", "-A"); err != nil {
-			return commitAICommitResult{change: change, out: out, err: err, stageErr: true}
+			return commitResult{problem: "could not stage changes", output: out, err: err}
 		}
-		if out, err := a.git.Capture(a.ctx, change.repo.dir, nil, commitMessageArgs(message, opts.ai.body, opts.coauthors)...); err == nil {
-			return commitAICommitResult{change: change, out: out}
-		} else {
-			return commitAICommitResult{change: change, out: out, err: err}
-		}
+		out, err := a.git.Capture(a.ctx, change.repo.dir, nil, commitArgs(change)...)
+		return commitResult{problem: "could not commit changes", output: out, err: err}
 	})
 	if interrupted(a) {
 		return 1
 	}
-	for i, result := range commitResults {
-		message := messages[result.change.input.ID]
-		switch {
-		case result.err == nil:
-			planned[i].messages = []messageChange{{To: ai.FormatMessage(message)}}
-			reportChanged(a, planned[i], message.Subject)
-		case result.stageErr:
-			reportFailed(a, result.change.repo, "could not stage changes", outputOrError(result.out, result.err))
-		default:
-			reportFailed(a, result.change.repo, "could not commit changes", outputOrError(result.out, result.err))
+	for i, result := range results {
+		if result.err != nil {
+			reportFailed(a, planned[i].repo, result.problem, outputOrError(result.output, result.err))
+			continue
 		}
+		reportChanged(a, planned[i], planned[i].detail)
 	}
 	return finishReport(a, "committed", "unchanged")
 }

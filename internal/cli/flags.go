@@ -74,6 +74,10 @@ func confirmationFlags() flags {
 	return flags{yesFlagSpec(), dryRunFlag()}
 }
 
+func messagesFlag(description string) flagSpec {
+	return stringFlag("messages", "", description)
+}
+
 func aiRequestFlags() flags {
 	return flags{
 		intFlag("rpm", 300, "Maximum API requests to start per minute."),
