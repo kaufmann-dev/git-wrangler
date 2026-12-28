@@ -1503,6 +1503,7 @@ func TestProcessItemsPacesRequestStartsAndKeepsResults(t *testing.T) {
 	}))
 	defer server.Close()
 
+	begin := time.Now()
 	results, failures, err := processItems(context.Background(), []item{
 		{ID: "c000001", RepoName: "repo", Hash: "abcdef123456", Context: "context"},
 		{ID: "c000002", RepoName: "repo", Hash: "123456abcdef", Context: "context"},
@@ -1527,9 +1528,11 @@ func TestProcessItemsPacesRequestStartsAndKeepsResults(t *testing.T) {
 	if len(starts) != 3 {
 		t.Fatalf("starts = %d, want 3", len(starts))
 	}
-	for i := 1; i < len(starts); i++ {
-		if delta := starts[i].Sub(starts[i-1]); delta < 12*time.Millisecond {
-			t.Fatalf("request %d started too soon after previous request: %s", i+1, delta)
+	// Measured from the beginning, because a busy machine can delay one arrival
+	// and shrink the gap to the next, but never makes a request arrive early.
+	for i, start := range starts {
+		if elapsed, want := start.Sub(begin), time.Duration(i)*20*time.Millisecond; elapsed < want {
+			t.Fatalf("request %d arrived after %s, want at least %s", i+1, elapsed, want)
 		}
 	}
 	for _, id := range []string{"c000001", "c000002", "c000003"} {
