@@ -9,12 +9,13 @@
 [![GitHub Releases](https://img.shields.io/badge/releases-GitHub-blue)](https://github.com/kaufmann-dev/git-wrangler/releases)
 
 [Installation](#installation) · [Quick Start](#quick-start) · [Commands](#commands) ·
-[AI Commits](#ai-commits) · [Safety](#safety) · [Development](#development)
+[AI Agents](#ai-agents) · [AI Commits](#ai-commits) · [Safety](#safety) · [Development](#development)
 
 Run Git commands across all your repositories at once. Git Wrangler finds every repository below the
 current directory and works on them in parallel.
 
 - **Many repositories:** status, pull, push, commit, and more with one command
+- **AI agents:** tell Claude Code, Codex, or another agent what you want, and it uses Git Wrangler
 - **AI commits:** Conventional Commit messages from your diffs
 - **History rewrites:** authors, dates, messages, and secrets, with confirmation
 - **GitHub:** clone and rename repositories through `gh`
@@ -145,9 +146,39 @@ Without a keyring, set the credentials as environment variables instead:
 | [`completion`](https://wrangler.kaufmann.dev/docs/completion) | Generate shell completion scripts.                  |
 | [`help`](https://wrangler.kaufmann.dev/docs/help)             | Show help for Git Wrangler or a specific command.   |
 
+## AI Agents
+
+Install the skill once, here for Claude Code:
+
+```bash
+gh skill install kaufmann-dev/git-wrangler git-wrangler --agent claude-code --scope user
+```
+
+Use `--agent codex` for Codex; `gh skill install --help` lists the others. Then start the agent in
+the folder with your repositories and say what you want:
+
+- "Find all commits in my repositories that do not follow conventions and rewrite them."
+- "Remove all coauthors from my commits."
+
+The agent previews the change, applies it, force-pushes the rewritten repositories, and reports the
+result. It writes commit messages itself, so you need no API key. `git-wrangler help agents` shows
+the guide it follows.
+
+To limit it, say so in your request, for example "only show me what would change". A permission rule
+is stricter. This one in `~/.claude/settings.json` makes Claude Code ask before every push:
+
+```json
+{
+  "permissions": {
+    "ask": ["Bash(git-wrangler push *)", "Bash(git push *)", "Bash(git -C * push *)"]
+  }
+}
+```
+
 ## AI Commits
 
-`commit` and `rewrite-commits` work with any OpenAI-compatible API:
+Without an agent, `commit` and `rewrite-commits` write messages with any OpenAI-compatible API. With
+`--messages FILE`, they take yours instead:
 
 ```bash
 git-wrangler config set ai.base-url https://api.openai.com/v1
@@ -182,6 +213,7 @@ git-wrangler rewrite-coauthors remove --trailer Claude-Session
 | Confirmation     | Destructive commands ask first; without a terminal they fail unless you pass `--yes` or `--dry-run` |
 | Secrets          | Sensitive files and common secret patterns are redacted before anything goes to the AI              |
 | Commits          | Files are staged only after valid AI messages are available                                         |
+| Preview          | `--dry-run` shows what would change and changes nothing                                             |
 | Force push       | `push --force` never deletes remote commits you have not seen; `--force-unsafe` does                |
 | Failures         | One failing repository does not stop the others; the run still exits with an error                  |
 | Undo             | `rollback-rewrites` undoes all history rewrites and keeps commits made in between                   |
