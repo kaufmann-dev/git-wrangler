@@ -125,7 +125,7 @@ func TestPullExplainsWhyItCannotWork(t *testing.T) {
 		"ERROR diverged: you and origin both have new commits; run git-wrangler pull --rebase --repo diverged\n",
 		"ERROR dirty: uncommitted changes to a.txt are in the way; commit or stash them first\n",
 		"ERROR untracked: untracked files are in the way, because origin has them too: b.txt; move or commit them first\n",
-		"ERROR rewritten: this branch was rewritten after its last push; run git-wrangler push --force --repo rewritten to",
+		"ERROR rewritten: this branch was rewritten after its last push, and a pull would bring the old commits back; run git-wrangler push --force --repo rewritten to replace them on origin, or git-wrangler reset --repo rewritten to return to them\n",
 		"ERROR rewritten-behind: origin has commits that this branch never contained",
 		"ERROR gone: origin was not found at ",
 		// new and local-only have no origin; current, empty, and refused have nothing to pull.
@@ -184,6 +184,57 @@ func TestPushRecognizesRewriteThatDroppedTheNewestCommit(t *testing.T) {
 	_, stderr, err := runRealCLIForTest([]string{"push", "--repo", clone})
 	assertExitCode(t, err, 1)
 	assertFailureOutput(t, stderr, []string{"ERROR repo: this branch was rewritten after its last push; run git-wrangler push --force --repo "})
+}
+
+// Git itself would return to the old commits here: it discards the rewritten
+// commit as a duplicate, or fast-forwards to the dropped one.
+func TestPullKeepsRewrittenHistory(t *testing.T) {
+	for name, rewrite := range map[string][]string{
+		"changed": {"commit", "--quiet", "--amend", "-m", "rewritten"},
+		"dropped": {"reset", "--quiet", "--hard", "HEAD~1"},
+	} {
+		for _, args := range [][]string{{"pull"}, {"pull", "--rebase"}} {
+			t.Run(name+" "+strings.Join(args, " "), func(t *testing.T) {
+				t.Setenv("NO_COLOR", "1")
+				clone, _ := cloneWithOriginForTest(t, t.TempDir(), "repo")
+				commitFileForTest(t, clone, "a.txt", "a\n")
+				runGitForTest(t, clone, "push", "--quiet", "origin", "main")
+				runGitForTest(t, clone, "branch", "--set-upstream-to=origin/main")
+				runGitForTest(t, clone, rewrite...)
+				before := runGitForTest(t, clone, "rev-parse", "HEAD")
+
+				_, stderr, err := runRealCLIForTest(append(args, "--repo", clone))
+				assertExitCode(t, err, 1)
+				assertFailureOutput(t, stderr, []string{"a pull would bring the old commits back; run git-wrangler push --force --repo "})
+				if after := runGitForTest(t, clone, "rev-parse", "HEAD"); after != before {
+					t.Fatalf("pull moved the branch from %s to %s", before, after)
+				}
+
+				stdout, stderr, err := runRealCLIForTest([]string{"push", "--force", "--repo", clone})
+				if err != nil {
+					t.Fatalf("push: %v\n%s%s", err, stdout, stderr)
+				}
+				if stdout, stderr, err = runRealCLIForTest(append(args, "--repo", clone)); err != nil || !strings.Contains(stdout, "1 up to date") {
+					t.Fatalf("pull after the push: %v\n%s%s", err, stdout, stderr)
+				}
+			})
+		}
+	}
+}
+
+// A topic branch that follows main is often rebased. Pulling main into it
+// brings none of its own old commits back.
+func TestPullFromAnotherBranchWorksAfterRewrite(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	clone, _ := cloneWithOriginForTest(t, t.TempDir(), "repo")
+	runGitForTest(t, clone, "checkout", "--quiet", "-b", "topic", "--track", "origin/main")
+	commitFileForTest(t, clone, "a.txt", "a\n")
+	runGitForTest(t, clone, "push", "--quiet", "origin", "topic")
+	runGitForTest(t, clone, "commit", "--quiet", "--amend", "-m", "rewritten")
+	stdout, stderr, err := runRealCLIForTest([]string{"pull", "--repo", clone})
+	if err != nil || !strings.Contains(stdout, "1 up to date") {
+		t.Fatalf("%v\n%s%s", err, stdout, stderr)
+	}
 }
 
 // Git deletes log entries after some time and then no longer knows that the

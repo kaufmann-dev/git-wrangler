@@ -27,7 +27,7 @@ Every rewrite follows the same steps:
 
 Rules:
 
-- Never `pull` after a rewrite. It merges the old history back in.
+- Never pull after a rewrite, because that brings the old history back. `git-wrangler pull` refuses it where it recognizes the rewrite; plain `git pull` does not.
 - Rewrites change all local branches, but `push` sends only the checked-out one. If another rewritten branch also exists on `origin`, push it with `git -C PATH push --force-with-lease --force-if-includes origin BRANCH`.
 - Repositories with uncommitted changes to tracked files cannot be rewritten. Never commit, stash, or discard these changes. Leave the repository out and report it.
 - If `origin` cannot be reached in one repository, no repository is rewritten. Repeat the command with `--repo` for all the others.

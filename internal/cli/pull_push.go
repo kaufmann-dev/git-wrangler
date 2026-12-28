@@ -66,6 +66,8 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 	}
 	for _, result := range results {
 		switch {
+		case result.rewritten:
+			reportRemoteFailure(a, result.repo, explainDivergence(a, result.repo, "pull", false))
 		case result.err != nil:
 			reportRemoteGitFailure(a, result.repo, "pull", result.out, result.err)
 		case result.changed:
@@ -82,14 +84,24 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 }
 
 type pullResult struct {
-	repo    repo
-	out     string
-	err     error
-	changed bool
-	commits int
+	repo      repo
+	out       string
+	err       error
+	rewritten bool
+	changed   bool
+	commits   int
 }
 
 func pullRepository(a *app, r repo, rebase bool) pullResult {
+	if pullUndoesRewrite(a, r.dir) {
+		// Origin may have the rewritten version by now.
+		if out, err := captureRemoteGit(a, r.dir, "fetch", "origin"); err != nil {
+			return pullResult{repo: r, out: out, err: err}
+		}
+		if pullUndoesRewrite(a, r.dir) {
+			return pullResult{repo: r, rewritten: true}
+		}
+	}
 	args := []string{"pull"}
 	if rebase {
 		args = append(args, "--rebase")
@@ -110,6 +122,18 @@ func pullRepository(a *app, r repo, rebase bool) pullResult {
 		return pullResult{repo: r, out: out, err: err}
 	}
 	return pullResult{repo: r, changed: true, commits: rangeCommitCount(a, r.dir, before+".."+upstream)}
+}
+
+// pullUndoesRewrite reports whether origin still has commits that the current
+// branch replaced or dropped. Git would bring them back without a word: a rebase
+// even discards the rewritten ones as duplicates.
+func pullUndoesRewrite(a *app, dir string) bool {
+	origin := inspectOrigin(a, dir)
+	if !origin.rewritten() {
+		return false
+	}
+	upstream, err := a.git.Stdout(a.ctx, dir, nil, "rev-parse", "--symbolic-full-name", "@{upstream}")
+	return err != nil || strings.TrimSpace(upstream) == "refs/remotes/origin/"+origin.branch
 }
 
 func headCommit(a *app, dir string) string {

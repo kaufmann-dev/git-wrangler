@@ -125,18 +125,18 @@ func explainRemoteFailure(a *app, r repo, operation, output string, err error) r
 func explainDivergence(a *app, r repo, operation string, unknownCommits bool) remoteFailure {
 	target := " --repo " + shellWord(r.dir)
 	origin := inspectOrigin(a, r.dir)
-	// Commits that this branch once had and only origin still has were rewritten.
-	rewritten := origin.neverHere < origin.onlyThere
 	unknownCommits = unknownCommits || origin.neverHere > 0
 
 	switch {
-	case rewritten && unknownCommits:
+	case origin.rewritten() && unknownCommits:
 		return remoteFailure{
 			problem: "origin has commits that this branch never contained; a force push would delete them",
 			output: "To keep them, run git-wrangler rollback-rewrites" + target + ", then git-wrangler pull" + target + ", and rewrite again.\n" +
 				"To delete them, run git-wrangler push --force-unsafe" + target + ".",
 		}
-	case rewritten:
+	case origin.rewritten() && operation == "pull":
+		return remoteFailure{problem: "this branch was rewritten after its last push, and a pull would bring the old commits back; run git-wrangler push --force" + target + " to replace them on origin, or git-wrangler reset" + target + " to return to them"}
+	case origin.rewritten():
 		return remoteFailure{problem: "this branch was rewritten after its last push; run git-wrangler push --force" + target + " to replace the version on origin"}
 	case operation == "pull":
 		return remoteFailure{problem: "you and origin both have new commits; run git-wrangler pull --rebase" + target}
@@ -153,6 +153,11 @@ type originState struct {
 	tip       string
 	onlyThere int // commits that the branch does not contain
 	neverHere int // those among them that the branch never contained
+}
+
+// rewritten reports whether only origin still has commits that the branch once had.
+func (state originState) rewritten() bool {
+	return state.neverHere < state.onlyThere
 }
 
 func inspectOrigin(a *app, dir string) originState {
@@ -208,7 +213,10 @@ func notOnOrigin(branch string) string {
 }
 
 func reportRemoteGitFailure(a *app, r repo, operation, output string, err error) {
-	failure := explainRemoteFailure(a, r, operation, output, err)
+	reportRemoteFailure(a, r, explainRemoteFailure(a, r, operation, output, err))
+}
+
+func reportRemoteFailure(a *app, r repo, failure remoteFailure) {
 	switch failure.outcome {
 	case remoteMissing:
 		a.report.noRemote++
