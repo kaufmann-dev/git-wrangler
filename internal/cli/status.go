@@ -158,7 +158,9 @@ func runStatusJSON(a *app, opts statusOptions) int {
 		switch {
 		case !detail.hasUpstream:
 			row.Tracking = originComparisonLabel(detail.comparison)
-			summary["noRemote"]++
+			if detail.noRemote {
+				summary["noRemote"]++
+			}
 		case detail.ahead > 0 && detail.behind > 0:
 			row.Tracking = "ahead and behind"
 			summary["behind"]++
@@ -196,6 +198,7 @@ type statusDetail struct {
 	comparison  gitclient.Comparison
 	dirty       bool
 	hasUpstream bool
+	noRemote    bool
 	ahead       int
 	behind      int
 }
@@ -217,6 +220,12 @@ func statusDetails(a *app, r repo) (statusDetail, error) {
 	}
 	detail.comparison = comparison
 	detail.hasUpstream = comparison.State == "compared"
+	switch comparison.State {
+	case "no remote":
+		detail.noRemote = true
+	case "unborn", "detached":
+		detail.noRemote = originURL(a, r.dir) == ""
+	}
 	if comparison.Ahead != nil {
 		detail.ahead = *comparison.Ahead
 	}
@@ -248,8 +257,14 @@ func statusRow(a *app, r repo) (statusTableRow, error) {
 	behind := 0
 	noRemote := 0
 	if !detail.hasUpstream {
-		tracking = a.ui.Muted + originComparisonLabel(detail.comparison) + a.ui.Reset
-		noRemote = 1
+		tracking = originComparisonLabel(detail.comparison)
+		if detail.noRemote {
+			noRemote = 1
+			if detail.comparison.State != "no remote" {
+				tracking += ", no remote"
+			}
+		}
+		tracking = a.ui.Muted + tracking + a.ui.Reset
 	} else if detail.ahead > 0 && detail.behind > 0 {
 		tracking = fmt.Sprintf("%sahead %d%s, %sbehind %d%s", a.ui.Cyan, detail.ahead, a.ui.Reset, a.ui.Red, detail.behind, a.ui.Reset)
 		behind = 1

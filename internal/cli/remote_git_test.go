@@ -238,6 +238,22 @@ func TestMissingRemoteIsNoFailure(t *testing.T) {
 	}
 }
 
+func TestStatusCountsOnlyRepositoriesWithoutOriginAsNoRemote(t *testing.T) {
+	failureWorkspace(t)
+	args := []string{"status", "--no-fetch"}
+	for _, name := range []string{"new", "local-only", "empty", "detached", "current"} {
+		args = append(args, "--repo", name)
+	}
+	stdout, _, err := runRealCLIForTest(args)
+	if err != nil || !strings.Contains(stdout, ", 2 no remote, 0 failed\n") || !strings.Contains(stdout, "no commits, no remote") {
+		t.Fatalf("%v\n%s", err, stdout)
+	}
+	stdout, _, err = runRealCLIForTest(append(args, "--json"))
+	if err != nil || !strings.Contains(stdout, `"noRemote":2`) {
+		t.Fatalf("%v\n%s", err, stdout)
+	}
+}
+
 func TestExplainRemoteFailureWithoutNetwork(t *testing.T) {
 	const github = "https://user:token@github.com/owner/repo.git"
 	for name, tc := range map[string]struct {
