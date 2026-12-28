@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/kaufmann-dev/git-wrangler/internal/version"
@@ -14,6 +15,7 @@ type commandRunFunc func(*app, *cobra.Command, []string) int
 type commandSpec struct {
 	use      string
 	short    string
+	examples []string // without the program name
 	group    string
 	args     cobra.PositionalArgs
 	run      commandRunFunc
@@ -43,10 +45,11 @@ func rootCommands(a *app) []*cobra.Command {
 func commandSpecs() []commandSpec {
 	return []commandSpec{
 		{
-			use:   "activity",
-			short: "Show an aggregated commit activity calendar.",
-			group: "utility",
-			run:   runActivity,
+			use:      "activity",
+			short:    "Show an aggregated commit activity calendar.",
+			examples: []string{"activity --year 2026", "activity --user me@example.com --all"},
+			group:    "utility",
+			run:      runActivity,
 			flags: joinFlags(targetFlags(), flags{
 				intFlag("year", 0, "Only include UTC author dates in YYYY."),
 				stringArrayFlag("user", "Only include an exact author name or email. Repeatable."),
@@ -56,10 +59,11 @@ func commandSpecs() []commandSpec {
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedString("year", "Year"), guidedRepeatable("user", "Author filters"), guidedBool("all", "Include all refs"), guidedBool("global-scale", "Use global scale")}},
 		},
 		{
-			use:   "log",
-			short: "Show compact Conventional Commit-aware history.",
-			group: "utility",
-			run:   runLog,
+			use:      "log",
+			short:    "Show compact Conventional Commit-aware history.",
+			examples: []string{"log --type feat --since 2026-01-01", "log --author me@example.com --limit 0", "log --unconventional --branches --diff --limit 0 --json"},
+			group:    "utility",
+			run:      runLog,
 			flags: joinFlags(targetFlags(), flags{
 				intFlag("limit", 50, "Maximum commits to display after merging repositories; 0 means unlimited."),
 				stringFlag("since", "", "Include commits with author date on or after YYYY-MM-DD."),
@@ -75,10 +79,11 @@ func commandSpecs() []commandSpec {
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedNonNegativeInt("limit", "Commit limit"), guidedString("since", "Author date on or after"), guidedString("until", "Author date on or before"), guidedRepeatable("author", "Author emails"), guidedRepeatable("type", "Types"), guidedRepeatable("scope", "Scopes"), guidedBool("unconventional", "Only unconventional commits"), guidedBool("branches", "Include all local branches"), guidedBool("summary", "Print summary")}},
 		},
 		{
-			use:   "clone",
-			short: "Clone multiple GitHub repositories for a user.",
-			group: "remote",
-			run:   runClone,
+			use:      "clone",
+			short:    "Clone multiple GitHub repositories for a user.",
+			examples: []string{"clone --user octocat --into work --dry-run", "clone --user octocat --visibility public --limit 500"},
+			group:    "remote",
+			run:      runClone,
 			flags: joinFlags(flags{
 				stringFlag("visibility", "all", "Repository visibility: all, public, or private."),
 				stringFlag("user", "", "GitHub user or organization to clone from."),
@@ -92,30 +97,33 @@ func commandSpecs() []commandSpec {
 			},
 		},
 		{
-			use:   "pull",
-			short: "Pull the latest changes for target repositories.",
-			group: "remote",
-			run:   runPull,
+			use:      "pull",
+			short:    "Pull the latest changes for target repositories.",
+			examples: []string{"pull --rebase", "pull --repo work/api --repo work/web"},
+			group:    "remote",
+			run:      runPull,
 			flags: joinFlags(targetFlags(), flags{
 				boolFlag("rebase", "Rebase local commits while pulling."),
 			}, jsonFlags()),
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("rebase", "Rebase while pulling")}},
 		},
 		{
-			use:   "fetch",
-			short: "Fetch origin updates for target repositories.",
-			group: "remote",
-			run:   runFetch,
+			use:      "fetch",
+			short:    "Fetch origin updates for target repositories.",
+			examples: []string{"fetch --prune"},
+			group:    "remote",
+			run:      runFetch,
 			flags: joinFlags(targetFlags(), flags{
 				boolFlag("prune", "Prune remote-tracking branches that no longer exist on origin."),
 			}, jsonFlags()),
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("prune", "Prune removed origin branches")}},
 		},
 		{
-			use:   "push",
-			short: "Push local commits to origin HEAD.",
-			group: "remote",
-			run:   runPush,
+			use:      "push",
+			short:    "Push local commits to origin HEAD.",
+			examples: []string{"push --dry-run", "push --force --repo work/api"},
+			group:    "remote",
+			run:      runPush,
 			flags: joinFlags(targetFlags(), flags{
 				boolFlag("force", "Force-push, but never over remote commits this branch did not contain."),
 				boolFlag("force-unsafe", "Use raw --force after confirmation."),
@@ -126,19 +134,22 @@ func commandSpecs() []commandSpec {
 			},
 		},
 		{
-			use:   "rename-repo",
-			short: "Rename GitHub repositories with gh.",
-			group: "remote",
-			run:   runRenameRepo,
+			use:      "rename-repo",
+			short:    "Rename GitHub repositories with gh.",
+			examples: []string{"rename-repo", "rename-repo --repo work/api --name api-server"},
+			group:    "remote",
+			run:      runRenameRepo,
 			flags: joinFlags(targetFlags(), flags{
 				boolFlag("description", "Prompt for repository description updates."),
-			}),
+				stringFlag("name", "", "New name for the one repository in --repo; never prompts."),
+			}, jsonFlags()),
 		},
 		{
-			use:   "commit",
-			short: "Create one commit per changed repository, with messages from AI or a file.",
-			group: "local",
-			run:   runCommit,
+			use:      "commit",
+			short:    "Create one commit per changed repository, with messages from AI or a file.",
+			examples: []string{"commit --body", "commit --messages messages.jsonl --dry-run", "commit --messages messages.jsonl --yes"},
+			group:    "local",
+			run:      runCommit,
 			flags: joinFlags(targetFlags(), aiRequestFlags(), flags{
 				boolFlag("body", "Generate commit message bodies."),
 				messagesFlag("Use the messages in this JSON Lines file, or - for stdin, instead of the built-in AI. Each line has path and message."),
@@ -147,18 +158,20 @@ func commandSpecs() []commandSpec {
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedPositiveInt("rpm", "Requests per minute"), guidedPositiveInt("concurrency", "Concurrent API requests"), guidedPositiveInt("timeout", "Timeout seconds"), guidedBool("body", "Generate message bodies"), guidedRepeatable("coauthor", "Coauthors")}},
 		},
 		{
-			use:    "fix-gitignore",
-			short:  "Add missing common generated-file patterns to .gitignore.",
-			group:  "local",
-			run:    runFixGitignore,
-			flags:  joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
-			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
+			use:      "fix-gitignore",
+			short:    "Add missing common generated-file patterns to .gitignore.",
+			examples: []string{"fix-gitignore --dry-run"},
+			group:    "local",
+			run:      runFixGitignore,
+			flags:    joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
+			guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
 		},
 		{
-			use:   "license",
-			short: "Add, replace, or remove LICENSE files.",
-			group: "local",
-			run:   runLicense,
+			use:      "license",
+			short:    "Add, replace, or remove LICENSE files.",
+			examples: []string{`license --type mit --name "Jane Doe"`, "license --type apache-2.0 --overwrite --dry-run"},
+			group:    "local",
+			run:      runLicense,
 			flags: joinFlags(targetFlags(), flags{
 				stringFlag("type", "", "License type ID."),
 				intFlag("year", time.Now().Year(), "Copyright year."),
@@ -171,19 +184,21 @@ func commandSpecs() []commandSpec {
 			},
 			children: []commandSpec{
 				{
-					use:    "remove",
-					short:  "Remove LICENSE files.",
-					run:    runLicenseRemove,
-					flags:  joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
-					guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
+					use:      "remove",
+					short:    "Remove LICENSE files.",
+					examples: []string{"license remove --repo work/api"},
+					run:      runLicenseRemove,
+					flags:    joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
+					guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
 				},
 			},
 		},
 		{
-			use:   "rename-branch",
-			short: "Rename a branch across repositories.",
-			group: "local",
-			run:   runRenameBranch,
+			use:      "rename-branch",
+			short:    "Rename a branch across repositories.",
+			examples: []string{"rename-branch --oldbranch master --newbranch main"},
+			group:    "local",
+			run:      runRenameBranch,
 			flags: joinFlags(targetFlags(), flags{
 				stringFlag("oldbranch", "", "Existing branch name."),
 				stringFlag("newbranch", "", "New branch name."),
@@ -191,44 +206,49 @@ func commandSpecs() []commandSpec {
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedRequiredString("oldbranch", "Existing branch name"), guidedRequiredString("newbranch", "New branch name")}},
 		},
 		{
-			use:    "reset",
-			short:  "Reset current branches to their origin counterparts.",
-			group:  "local",
-			run:    runReset,
-			flags:  joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
-			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
+			use:      "reset",
+			short:    "Reset current branches to their origin counterparts.",
+			examples: []string{"reset --repo work/api --dry-run"},
+			group:    "local",
+			run:      runReset,
+			flags:    joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
+			guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
 		},
 		{
-			use:   "review",
-			short: "Review uncommitted and unpushed file changes.",
-			group: "local",
-			run:   runReview,
+			use:      "review",
+			short:    "Review uncommitted and unpushed file changes.",
+			examples: []string{"review", "review --diff --json"},
+			group:    "local",
+			run:      runReview,
 			flags: joinFlags(targetFlags(), jsonFlags(), fetchControlFlags(), flags{
 				boolFlag("diff", "Add a redacted diff excerpt of uncommitted changes per repository; requires --json."),
 			}),
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")}},
 		},
 		{
-			use:    "untrack",
-			short:  "Stop tracking files already covered by .gitignore.",
-			group:  "local",
-			run:    runUntrack,
-			flags:  joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
-			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
+			use:      "untrack",
+			short:    "Stop tracking files already covered by .gitignore.",
+			examples: []string{"untrack --dry-run"},
+			group:    "local",
+			run:      runUntrack,
+			flags:    joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
+			guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
 		},
 		{
-			use:    "remove-secrets",
-			short:  "Purge sensitive files from Git history.",
-			group:  "history",
-			run:    runRemoveSecrets,
-			flags:  joinFlags(targetFlags(), fetchControlFlags(), confirmationFlags(), jsonFlags()),
-			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")}},
+			use:      "remove-secrets",
+			short:    "Purge sensitive files from Git history.",
+			examples: []string{"remove-secrets --dry-run"},
+			group:    "history",
+			run:      runRemoveSecrets,
+			flags:    joinFlags(targetFlags(), fetchControlFlags(), confirmationFlags(), jsonFlags()),
+			guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")}},
 		},
 		{
-			use:   "rewrite-authors",
-			short: "Rewrite author and committer identity.",
-			group: "history",
-			run:   runRewriteAuthors,
+			use:      "rewrite-authors",
+			short:    "Rewrite author and committer identity.",
+			examples: []string{`rewrite-authors --name "Jane Doe" --email jane@example.com --author old@example.com`},
+			group:    "history",
+			run:      runRewriteAuthors,
 			flags: joinFlags(flags{
 				stringFlag("name", "", "New author and committer name."),
 				stringFlag("email", "", "New author and committer email."),
@@ -242,18 +262,20 @@ func commandSpecs() []commandSpec {
 			helpOnly: true,
 			children: []commandSpec{
 				{
-					use:   "add",
-					short: "Add missing coauthors to selected commits.",
-					run:   runRewriteCoauthorsAdd,
+					use:      "add",
+					short:    "Add missing coauthors to selected commits.",
+					examples: []string{`rewrite-coauthors add --coauthor "Jane Doe <jane@example.com>" --rewrite-after 2026-01-01`},
+					run:      runRewriteCoauthorsAdd,
 					flags: joinFlags(flags{
 						stringArrayFlag("coauthor", "Coauthor in Name <email> form. Repeatable."),
 					}, targetFlags(), fetchControlFlags(), rewriteSelectionFlags(), confirmationFlags(), jsonFlags()),
 					guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedRepeatable("coauthor", "Coauthors"), guidedBool("no-fetch", "Skip origin fetch"), guidedRepeatable("author", "Author emails"), guidedString("rewrite-after", "Current author date on or after"), guidedString("rewrite-before", "Current author date before")}},
 				},
 				{
-					use:   "replace",
-					short: "Replace a coauthor email with one identity.",
-					run:   runRewriteCoauthorsReplace,
+					use:      "replace",
+					short:    "Replace a coauthor email with one identity.",
+					examples: []string{`rewrite-coauthors replace --email old@example.com --coauthor "Jane Doe <jane@example.com>"`},
+					run:      runRewriteCoauthorsReplace,
 					flags: joinFlags(flags{
 						stringFlag("email", "", "Existing coauthor email to replace."),
 						stringFlag("coauthor", "", "Replacement coauthor in Name <email> form."),
@@ -261,9 +283,10 @@ func commandSpecs() []commandSpec {
 					guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedRequiredString("email", "Existing coauthor email"), guidedRequiredString("coauthor", "Replacement coauthor"), guidedBool("no-fetch", "Skip origin fetch"), guidedRepeatable("author", "Author emails"), guidedString("rewrite-after", "Current author date on or after"), guidedString("rewrite-before", "Current author date before")}},
 				},
 				{
-					use:   "remove",
-					short: "Remove selected or all coauthors and other trailers.",
-					run:   runRewriteCoauthorsRemove,
+					use:      "remove",
+					short:    "Remove selected or all coauthors and other trailers.",
+					examples: []string{"rewrite-coauthors remove --all --author me@example.com --dry-run", "rewrite-coauthors remove --email bot@example.com --trailer Claude-Session"},
+					run:      runRewriteCoauthorsRemove,
 					flags: joinFlags(flags{
 						stringArrayFlag("email", "Coauthor email to remove. Repeatable."),
 						boolFlag("all", "Remove every Co-authored-by trailer."),
@@ -274,10 +297,11 @@ func commandSpecs() []commandSpec {
 			},
 		},
 		{
-			use:   "rewrite-commits",
-			short: "Rewrite commit messages, with messages from AI or a file.",
-			group: "history",
-			run:   runRewriteCommits,
+			use:      "rewrite-commits",
+			short:    "Rewrite commit messages, with messages from AI or a file.",
+			examples: []string{"rewrite-commits --skip-conventional", "rewrite-commits --messages messages.jsonl --dry-run", "rewrite-commits --messages messages.jsonl --yes"},
+			group:    "history",
+			run:      runRewriteCommits,
 			flags: joinFlags(targetFlags(), fetchControlFlags(), rewriteSelectionFlags(), flags{
 				intFlag("batch-size", 10, "Maximum commits per API request."),
 			}, aiRequestFlags(), flags{
@@ -290,20 +314,22 @@ func commandSpecs() []commandSpec {
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch"), guidedRepeatable("author", "Author emails"), guidedString("rewrite-after", "Current author date on or after"), guidedString("rewrite-before", "Current author date before"), guidedPositiveInt("batch-size", "Maximum commits per API request"), guidedPositiveInt("rpm", "Requests per minute"), guidedPositiveInt("concurrency", "Concurrent API requests"), guidedPositiveInt("timeout", "Timeout seconds"), guidedBool("skip-conventional", "Skip conventional commits"), guidedBool("require-scope", "Skip only scoped conventional commits"), guidedBool("body", "Generate message bodies"), guidedBool("remove-coauthors", "Remove coauthors")}},
 		},
 		{
-			use:   "rewrite-hours",
-			short: "Move commit timestamps into a uniform daily time window.",
-			group: "history",
-			run:   runRewriteHours,
+			use:      "rewrite-hours",
+			short:    "Move commit timestamps into a uniform daily time window.",
+			examples: []string{"rewrite-hours --window 18:00-23:00", "rewrite-hours --window mon-fri=18:00-23:00 --author me@example.com"},
+			group:    "history",
+			run:      runRewriteHours,
 			flags: joinFlags(targetFlags(), fetchControlFlags(), rewriteSelectionFlags(), flags{
 				stringFlag("window", "", "Required same-day time window or day-of-week schedule."),
 			}, confirmationFlags(), jsonFlags()),
 			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch"), guidedRepeatable("author", "Author emails"), guidedString("rewrite-after", "Current author date on or after"), guidedString("rewrite-before", "Current author date before"), guidedRequiredString("window", "Time window")}},
 		},
 		{
-			use:   "rewrite-dates",
-			short: "Redistribute commit timestamps.",
-			group: "history",
-			run:   runRewriteDates,
+			use:      "rewrite-dates",
+			short:    "Redistribute commit timestamps.",
+			examples: []string{"rewrite-dates --days 90 --dry-run", "rewrite-dates --start-date 2026-01-01 --end-date 2026-06-30 --window 09:00-17:00"},
+			group:    "history",
+			run:      runRewriteDates,
 			flags: joinFlags(targetFlags(), fetchControlFlags(), rewriteSelectionFlags(), flags{
 				stringFlag("start-date", "", "Earliest target date in YYYY-MM-DD format."),
 				stringFlag("end-date", "", "Latest target date in YYYY-MM-DD format."),
@@ -320,33 +346,37 @@ func commandSpecs() []commandSpec {
 			},
 		},
 		{
-			use:    "rollback-rewrites",
-			short:  "Roll back Git Wrangler history rewrites from the shared baseline.",
-			group:  "history",
-			run:    runRollbackRewrites,
-			flags:  joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
-			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
+			use:      "rollback-rewrites",
+			short:    "Roll back Git Wrangler history rewrites from the shared baseline.",
+			examples: []string{"rollback-rewrites --dry-run", "rollback-rewrites --repo work/api"},
+			group:    "history",
+			run:      runRollbackRewrites,
+			flags:    joinFlags(targetFlags(), confirmationFlags(), jsonFlags()),
+			guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories")}},
 		},
 		{
-			use:    "info",
-			short:  "Show detailed repository information.",
-			group:  "utility",
-			run:    runInfo,
-			flags:  joinFlags(targetFlags(), jsonFlags(), fetchControlFlags()),
-			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")}},
+			use:      "info",
+			short:    "Show detailed repository information.",
+			examples: []string{"info --repo work/api"},
+			group:    "utility",
+			run:      runInfo,
+			flags:    joinFlags(targetFlags(), jsonFlags(), fetchControlFlags()),
+			guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")}},
 		},
 		{
-			use:   "doctor",
-			short: "Check Git Wrangler runtime dependencies.",
-			group: "utility",
-			run:   runDoctor,
-			flags: jsonFlags(),
+			use:      "doctor",
+			short:    "Check Git Wrangler runtime dependencies.",
+			examples: []string{"doctor"},
+			group:    "utility",
+			run:      runDoctor,
+			flags:    jsonFlags(),
 		},
 		{
-			use:   "init",
-			short: "Set up GitHub and AI credentials.",
-			group: "utility",
-			run:   runInitCommand,
+			use:      "init",
+			short:    "Set up GitHub and AI credentials.",
+			examples: []string{"init"},
+			group:    "utility",
+			run:      runInitCommand,
 		},
 		{
 			use:      "config",
@@ -355,22 +385,25 @@ func commandSpecs() []commandSpec {
 			helpOnly: true,
 			children: []commandSpec{
 				{
-					use:   "show",
-					short: "Show non-secret configuration and credential sources.",
-					run:   runConfigShowCommand,
-					flags: jsonFlags(),
+					use:      "show",
+					short:    "Show non-secret configuration and credential sources.",
+					examples: []string{"config show"},
+					run:      runConfigShowCommand,
+					flags:    jsonFlags(),
 				},
 				{
-					use:   "set <key> [value]",
-					short: "Set a configuration value.",
-					args:  configSetArgs,
-					run:   runConfigSetCommand,
+					use:      "set <key> [value]",
+					short:    "Set a configuration value.",
+					examples: []string{"config set ai.model gpt-5-mini", "config set ai.api-key"},
+					args:     configSetArgs,
+					run:      runConfigSetCommand,
 				},
 				{
-					use:   "unset <key>",
-					short: "Unset a config value or stored credential.",
-					args:  cobra.ExactArgs(1),
-					run:   runConfigUnsetCommand,
+					use:      "unset <key>",
+					short:    "Unset a config value or stored credential.",
+					examples: []string{"config unset ai.model"},
+					args:     cobra.ExactArgs(1),
+					run:      runConfigUnsetCommand,
 				},
 				{
 					use:      "file",
@@ -383,19 +416,22 @@ func commandSpecs() []commandSpec {
 							helpOnly: true,
 							children: []commandSpec{
 								{
-									use:   "path",
-									short: "Print the remove-secrets config file path.",
-									run:   runConfigFileRemoveSecretsPathCommand,
+									use:      "path",
+									short:    "Print the remove-secrets config file path.",
+									examples: []string{"config file remove-secrets path"},
+									run:      runConfigFileRemoveSecretsPathCommand,
 								},
 								{
-									use:   "show",
-									short: "Show the configured remove-secrets path globs.",
-									run:   runConfigFileRemoveSecretsShowCommand,
+									use:      "show",
+									short:    "Show the configured remove-secrets path globs.",
+									examples: []string{"config file remove-secrets show"},
+									run:      runConfigFileRemoveSecretsShowCommand,
 								},
 								{
-									use:   "edit",
-									short: "Edit the remove-secrets path globs.",
-									run:   runConfigFileRemoveSecretsEditCommand,
+									use:      "edit",
+									short:    "Edit the remove-secrets path globs.",
+									examples: []string{"config file remove-secrets edit"},
+									run:      runConfigFileRemoveSecretsEditCommand,
 								},
 							},
 						},
@@ -404,19 +440,21 @@ func commandSpecs() []commandSpec {
 			},
 		},
 		{
-			use:    "status",
-			short:  "Show clean, dirty, and tracking state.",
-			group:  "utility",
-			run:    runStatus,
-			flags:  joinFlags(targetFlags(), jsonFlags(), fetchControlFlags()),
-			guided: guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")}},
+			use:      "status",
+			short:    "Show clean, dirty, and tracking state.",
+			examples: []string{"status", "status --no-fetch --json"},
+			group:    "utility",
+			run:      runStatus,
+			flags:    joinFlags(targetFlags(), jsonFlags(), fetchControlFlags()),
+			guided:   guidedSpec{prompts: []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")}},
 		},
 		{
-			use:   "version",
-			short: "Print version metadata.",
-			group: "utility",
-			run:   runVersion,
-			flags: jsonFlags(),
+			use:      "version",
+			short:    "Print version metadata.",
+			examples: []string{"version"},
+			group:    "utility",
+			run:      runVersion,
+			flags:    jsonFlags(),
 		},
 	}
 }
@@ -429,6 +467,7 @@ func command(a *app, spec commandSpec) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     spec.use,
 		Short:   spec.short,
+		Example: exampleText(spec.examples),
 		GroupID: spec.group,
 		Args:    args,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -488,6 +527,14 @@ func command(a *app, spec commandSpec) *cobra.Command {
 		cmd.AddCommand(command(a, child))
 	}
 	return cmd
+}
+
+func exampleText(examples []string) string {
+	lines := make([]string, 0, len(examples))
+	for _, example := range examples {
+		lines = append(lines, "  git-wrangler "+example)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (spec guidedSpec) enabled() bool {

@@ -424,3 +424,57 @@ func TestCommitFailsBeforeRepositoryScanWhenKeyMissing(t *testing.T) {
 		t.Fatalf("unexpected stderr:\n%s", stderr.String())
 	}
 }
+
+func TestRenameRepoByName(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GIT_WRANGLER_GITHUB_TOKEN", "github-token")
+	root := tempGitRepos(t, "api", "web")
+	t.Chdir(root)
+	renames := []string{}
+	runner := fakeRunner{
+		lookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
+			switch joined := strings.Join(args, " "); {
+			case joined == "api user -q .login":
+				return "octo\n", "", nil
+			case joined == "repo view --json name -q .name":
+				return filepath.Base(dir) + "\n", "", nil
+			case strings.HasPrefix(joined, "repo rename "):
+				renames = append(renames, joined)
+				return "", "", nil
+			}
+			return "", "", errors.New("unexpected command")
+		},
+	}
+	execute := func(args ...string) (string, error) {
+		var stdout, stderr bytes.Buffer
+		err := ExecuteWithRunner(context.Background(), runner, append([]string{"rename-repo", "--json"}, args...), strings.NewReader(""), &stdout, &stderr)
+		if stderr.Len() > 0 {
+			t.Fatalf("stderr = %q", stderr.String())
+		}
+		return stdout.String(), err
+	}
+	for _, args := range [][]string{
+		{},
+		{"--repo", "api"},
+		{"--name", "server"},
+		{"--name", "", "--repo", "api"},
+		{"--name", "server", "--repo", "api", "--repo", "web"},
+		{"--name", "server", "--repo", "api", "--description"},
+	} {
+		if out, err := execute(args...); err == nil || !strings.Contains(out, `"code":"invalid_usage"`) {
+			t.Fatalf("%q: %v\n%s", args, err, out)
+		}
+	}
+	if out, err := execute("--name", "api", "--repo", "api"); err != nil || !strings.Contains(out, `"unchanged":1`) {
+		t.Fatalf("same name: %v\n%s", err, out)
+	}
+	if len(renames) > 0 {
+		t.Fatalf("unexpected renames: %q", renames)
+	}
+	out, err := execute("--name", "server", "--repo", "api")
+	if err != nil || !strings.Contains(out, `"detail":"renamed api to server"`) || strings.Join(renames, ",") != "repo rename server --yes" {
+		t.Fatalf("rename: %v %q\n%s", err, renames, out)
+	}
+}

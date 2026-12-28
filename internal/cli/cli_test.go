@@ -26,6 +26,7 @@ func TestRootCommandShowsLanding(t *testing.T) {
 		"Common commands:",
 		"git-wrangler status",
 		"git-wrangler help",
+		"git-wrangler help agents",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("landing missing %q:\n%s", want, out)
@@ -116,7 +117,7 @@ func TestCommandSurfaceMatchesExpected(t *testing.T) {
 		{name: "push", group: "remote", flags: strings.Fields("dry-run force force-unsafe guided json repo yes")},
 		{name: "remove-secrets", group: "history", flags: strings.Fields("dry-run guided json no-fetch repo yes")},
 		{name: "rename-branch", group: "local", flags: strings.Fields("dry-run guided json newbranch oldbranch repo yes")},
-		{name: "rename-repo", group: "remote", flags: strings.Fields("description repo")},
+		{name: "rename-repo", group: "remote", flags: strings.Fields("description json name repo")},
 		{name: "reset", group: "local", flags: strings.Fields("dry-run guided json repo yes")},
 		{name: "review", group: "local", flags: strings.Fields("diff guided json no-fetch repo")},
 		{name: "rewrite-authors", group: "history", flags: strings.Fields("author dry-run email guided json name no-fetch repo rewrite-after rewrite-before yes")},
@@ -149,7 +150,7 @@ func TestRootAndConfigCommandsComeFromSpecs(t *testing.T) {
 	}
 	gotTop := map[string]bool{}
 	for _, cmd := range root.Commands() {
-		if cmd.Name() == "completion" || cmd.Name() == "help" {
+		if cmd.Name() == "completion" || cmd.Name() == "help" || cmd.Name() == "agents" {
 			continue
 		}
 		gotTop[cmd.Name()] = true

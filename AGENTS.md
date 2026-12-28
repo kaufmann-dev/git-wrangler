@@ -52,7 +52,9 @@ Long-running bulk phases should report progress to stderr with the shared progre
 
 Keep these public commands unless the user explicitly asks to change the surface:
 
-`activity`, `clone`, `commit`, `config`, `doctor`, `fetch`, `fix-gitignore`, `info`, `init`, `license`, `log`, `pull`, `push`, `remove-secrets`, `rename-branch`, `rename-repo`, `reset`, `review`, `rewrite-authors`, `rewrite-coauthors`, `rewrite-commits`, `rewrite-dates`, `rewrite-hours`, `rollback-rewrites`, `status`, `untrack`, `version`, and Cobra-generated `completion` and `help`.
+`activity`, `clone`, `commit`, `config`, `doctor`, `fetch`, `fix-gitignore`, `info`, `init`, `license`, `log`, `pull`, `push`, `remove-secrets`, `rename-branch`, `rename-repo`, `reset`, `review`, `rewrite-authors`, `rewrite-coauthors`, `rewrite-commits`, `rewrite-dates`, `rewrite-hours`, `rollback-rewrites`, `status`, `untrack`, `version`, and Cobra-generated `completion` and `help`, including the topic `help agents`.
+
+`help agents` prints `internal/cli/agents.md`, the guide for AI agents. The published skill `skills/git-wrangler/SKILL.md` only points to it, so never copy instructions from the guide into the skill. Change the guide when a change affects how an agent must work, and give every new command an example in `command_specs.go`.
 
 Do not restore `update` or `uninstall`. Updates are handled by Homebrew, Scoop, or manual replacement of release binaries.
 
@@ -64,7 +66,7 @@ All interactive prompts use the shared context-aware prompt session. Real TTY in
 
 `--dry-run` is on every command with `--yes`, and on `clone`. It shows the real preview and wins over `--yes`. It may fetch, but must not change anything else or send data to an AI endpoint.
 
-`--json` is command-local and on every command except `init`, `config set`, `config unset`, `config file`, `rename-repo`, `completion`, and `help`. JSON mode writes one document to stdout, also for errors, suppresses colors/progress/prompts/human summaries, keeps stderr empty, and must not expose stored secrets. Report repository results only through the helpers in `internal/cli/report.go`, which serve people and JSON at once. Never print a result directly, because JSON mode discards the human streams.
+`--json` is command-local and on every command except `init`, `config set`, `config unset`, `config file`, `completion`, and `help`. JSON mode writes one document to stdout, also for errors, suppresses colors/progress/prompts/human summaries, keeps stderr empty, and must not expose stored secrets. Report repository results only through the helpers in `internal/cli/report.go`, which serve people and JSON at once. Never print a result directly, because JSON mode discards the human streams.
 
 `--no-fetch` is command-local and limited to `status`, `info`, `review`, `remove-secrets`, `rewrite-authors`, `rewrite-coauthors`, `rewrite-commits`, `rewrite-dates`, and `rewrite-hours`. It skips only the automatic origin refresh; it must not change repository targeting or other command behavior.
 

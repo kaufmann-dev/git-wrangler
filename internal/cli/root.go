@@ -172,6 +172,7 @@ func newRootCommand(a *app) *cobra.Command {
 	root.SetHelpCommandGroupID("utility")
 	root.SetCompletionCommandGroupID("utility")
 	root.AddCommand(rootCommands(a)...)
+	root.AddCommand(agentsHelpTopic())
 	return root
 }
 
@@ -184,6 +185,7 @@ func printRootLanding(a *app) {
 	fmt.Fprintln(a.stdout, "  git-wrangler pull --rebase   Refresh every repo")
 	fmt.Fprintln(a.stdout, "  git-wrangler review          Review uncommitted and unpushed work")
 	fmt.Fprintln(a.stdout, "  git-wrangler help            Show all commands")
+	fmt.Fprintln(a.stdout, "  git-wrangler help agents     Show the guide for AI agents")
 }
 
 func printRootBanner(a *app) {

@@ -323,11 +323,11 @@ func TestReviewAndActivityJSON(t *testing.T) {
 }
 
 func TestEveryNoninteractiveCommandHasJSON(t *testing.T) {
-	interactive := map[string]bool{"init": true, "rename-repo": true, "config set": true, "config unset": true}
+	interactive := map[string]bool{"init": true, "config set": true, "config unset": true}
 	var check func(*cobra.Command)
 	check = func(cmd *cobra.Command) {
 		name := strings.TrimPrefix(cmd.CommandPath(), "git-wrangler ")
-		if name == "completion" || name == "help" || strings.HasPrefix(name, "config file") {
+		if name == "completion" || name == "help" || name == "agents" || strings.HasPrefix(name, "config file") {
 			return
 		}
 		for _, child := range cmd.Commands() {

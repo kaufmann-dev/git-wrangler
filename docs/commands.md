@@ -41,7 +41,7 @@ as `--help`, `--version`, `--guided`, `--yes`, `--dry-run`, and `--json`.
 
 `--guided` fails outside a TTY and cannot be combined with `--json`.
 `rewrite-dates --guided` selects the target-range mode before asking for the
-applicable range values. `init` and `rename-repo` remain dedicated
+applicable range values. `init` and `rename-repo` without `--name` remain dedicated
 interactive workflows and require a TTY. Secret `config set` values also require
 a TTY.
 
@@ -55,7 +55,7 @@ a TTY.
 | `pull`              | Remote  | Discovered repos or exact `--repo`s          | Working trees/refs through `git pull`                                                         | None                                                                                                    | `git`                                         | None                                                                 |
 | `fetch`             | Remote  | Discovered repos or exact `--repo`s          | Remote-tracking refs through `git fetch origin`                                               | None                                                                                                    | `git`                                         | None                                                                 |
 | `push`              | Remote  | Discovered repos or exact `--repo`s          | Remote refs                                                                                   | `--force-unsafe` prompts once for all targets unless `--yes`                                            | `git`                                         | None                                                                 |
-| `rename-repo`       | Remote  | Discovered repos or exact `--repo`s          | GitHub repository name and optionally description                                             | Prompts for new values; `gh repo rename` receives `--yes` after a name is entered                       | `git`, `gh`                                   | Requires Git Wrangler GitHub auth                                    |
+| `rename-repo`       | Remote  | Discovered repos or exact `--repo`s          | GitHub repository name and optionally description                                             | Prompts for new values, or `--name` without prompts; `gh repo rename` receives `--yes`                  | `git`, `gh`                                   | Requires Git Wrangler GitHub auth                                    |
 | `commit`            | Local   | Discovered repos or exact `--repo`s          | Index and new commits; sends redacted staged context to AI endpoint                           | Data-send prompt unless `--yes`                                                                         | `git`                                         | Requires AI base URL, model, and API key, unless `--messages` is set |
 | `fix-gitignore`     | Local   | Discovered repos or exact `--repo`s          | `.gitignore` files                                                                            | Prompts once for all candidates unless `--yes`                                                          | `git`                                         | None                                                                 |
 | `license`           | Local   | Discovered repos or exact `--repo`s          | Writes or removes root `LICENSE` files                                                        | `--overwrite` and `license remove` prompt once for their candidate sets unless `--yes`                  | `git`                                         | None                                                                 |
@@ -116,6 +116,7 @@ a TTY.
 | `--email`, `--all`                                                                                  | `rewrite-coauthors replace`, `rewrite-coauthors remove`                                                                                                                                                                 | `replace` selects one old email. `remove` accepts repeatable case-insensitive email selectors or `--all`, but never both, plus repeatable `--trailer` keys.                                                                                                                                                           |
 | `--oldbranch`, `--newbranch`                                                                        | `rename-branch`                                                                                                                                                                                                         | Required branch names. Interactive runs prompt when omitted; noninteractive runs fail when omitted.                                                                                                                                                                                                                   |
 | `--overwrite`                                                                                       | `license`                                                                                                                                                                                                               | Replaces existing `LICENSE` files after one aggregate confirmation. Creating missing `LICENSE` files does not prompt.                                                                                                                                                                                                 |
+| `--name`                                                                                            | `rename-repo`                                                                                                                                                                                                           | New name for the one repository in `--repo`. Never prompts and cannot be combined with `--description`.                                                                                                                                                                                                               |
 | `--description`                                                                                     | `rename-repo`                                                                                                                                                                                                           | Adds description prompts and `gh repo edit --description` calls.                                                                                                                                                                                                                                                      |
 | `--visibility`, `--user`, `--limit`, `--into`                                                       | `clone`                                                                                                                                                                                                                 | Control GitHub repository listing and clone destination. `--user` is required, `--limit` must be at least 1, and private/all cloning requires Git Wrangler GitHub auth.                                                                                                                                               |
 
@@ -137,7 +138,7 @@ a TTY.
 
 ## JSON Shape
 
-`--json` is command-local. Every command has it except `init`, `config set`, `config unset`, `config file`, `rename-repo`, `completion`, and `help`. Commands that change repositories, and `fetch`, `pull`, and `clone`, return this shape:
+`--json` is command-local. Every command has it except `init`, `config set`, `config unset`, `config file`, `completion`, and `help`. Commands that change repositories, and `fetch`, `pull`, and `clone`, return this shape:
 
 ```json
 {
@@ -190,6 +191,12 @@ The first line is for `rewrite-commits`, the second for `commit`. `path` is the 
 The whole file is checked before anything changes: valid JSON, a target repository, a commit on a local branch, no commit or repository twice, and no empty message. Every bad line is reported with its number as `invalid_usage`. Hashes change with every rewrite, so a file fits only the history it was written for. With `--repo`, messages for other repositories are ignored, so one file can be applied step by step.
 
 Messages that are not Conventional Commits are allowed and counted in a warning. `--body`, `--rpm`, `--concurrency`, `--timeout`, `--batch-size`, `--skip-conventional`, and `--require-scope` belong to the built-in AI and cannot be combined with `--messages`.
+
+## Agent Guide
+
+`git-wrangler help agents` prints `internal/cli/agents.md`, which is embedded in the binary. It tells AI agents how to use the tool: which options to combine, what the user's request covers, which repositories to push, and what to report. The skill in `skills/git-wrangler/SKILL.md` only decides when an agent uses Git Wrangler and sends it to this guide, so an installed skill stays right after an update.
+
+Update the guide when a change affects how an agent has to work, not for every new option: `--help` lists those, with examples.
 
 ## Per-Command Notes
 
@@ -251,7 +258,9 @@ Origin is fetched first unless `--no-fetch` is set. Fetch failures retain availa
 
 ### `rename-repo`
 
-`rename-repo` is intentionally interactive and sequential. It validates GitHub credentials before discovering repositories. When secure credential storage is unavailable, it hides backend errors and directs users to `GIT_WRANGLER_GITHUB_TOKEN`. It skips repositories that `gh repo view` cannot identify as GitHub repositories. There is no `--yes`; entered names are passed to `gh repo rename` with `--yes`.
+`rename-repo` without `--name` is intentionally interactive and sequential. `rename-repo --repo PATH --name NEW` renames exactly one repository without prompts and also works with `--json`; a repository that GitHub does not know is a failure then, and one that already has the name is unchanged.
+
+Both validate GitHub credentials before discovering repositories. When secure credential storage is unavailable, they hide backend errors and direct users to `GIT_WRANGLER_GITHUB_TOKEN`. The interactive form skips repositories that `gh repo view` cannot identify as GitHub repositories. There is no `--yes`; names are passed to `gh repo rename` with `--yes`.
 
 ### `license`
 

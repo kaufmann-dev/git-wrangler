@@ -19,6 +19,7 @@ type renameBranchOptions struct {
 type renameRepoOptions struct {
 	target          targetOptions
 	editDescription bool
+	name            string
 }
 
 func renameBranchOptionsFromCommand(a *app, cmd *cobra.Command) (renameBranchOptions, bool) {
@@ -38,11 +39,30 @@ func renameBranchOptionsFromCommand(a *app, cmd *cobra.Command) (renameBranchOpt
 	}, true
 }
 
-func renameRepoOptionsFromCommand(cmd *cobra.Command) renameRepoOptions {
-	return renameRepoOptions{
+func renameRepoOptionsFromCommand(a *app, cmd *cobra.Command) (renameRepoOptions, bool) {
+	opts := renameRepoOptions{
 		target:          targetOptionsFromCommand(cmd),
 		editDescription: boolFlagValue(cmd, "description"),
+		name:            strings.TrimSpace(stringFlagValue(cmd, "name")),
 	}
+	if !flagChanged(cmd, "name") {
+		if a.json {
+			a.plainErrorf("rename-repo --json needs --name and one --repo, because it cannot ask for names.")
+			return renameRepoOptions{}, false
+		}
+		return opts, requireInteractive(a, "rename-repo without --name")
+	}
+	switch {
+	case opts.name == "":
+		a.plainErrorf("--name must not be empty.")
+	case len(opts.target.repos) != 1:
+		a.plainErrorf("--name renames one repository and needs exactly one --repo.")
+	case opts.editDescription:
+		a.plainErrorf("--description asks for a text and cannot be combined with --name.")
+	default:
+		return opts, true
+	}
+	return renameRepoOptions{}, false
 }
 
 func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
@@ -144,10 +164,10 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 }
 
 func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
-	if !requireInteractive(a, "rename-repo") {
+	opts, ok := renameRepoOptionsFromCommand(a, cmd)
+	if !ok {
 		return 1
 	}
-	opts := renameRepoOptionsFromCommand(cmd)
 	if !requireGit(a, "rename-repo") || !requireCommand(a, "gh", "rename-repo") {
 		return 1
 	}
@@ -175,6 +195,9 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
 		return code
+	}
+	if opts.name != "" {
+		return renameOneRepo(a, repos[0], ghEnv, opts.name)
 	}
 	renamed := 0
 	descriptionUpdated := 0
@@ -239,4 +262,22 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 		}
 	}
 	return finishReportCounts(a, "", changedCount(a, "renamed", renamed), changedCount(a, "description updated", descriptionUpdated))
+}
+
+// renameOneRepo is rename-repo --name.
+func renameOneRepo(a *app, r repo, ghEnv []string, name string) int {
+	oldName, err := a.gh.StdoutEnv(a.ctx, r.dir, ghEnv, "repo", "view", "--json", "name", "-q", ".name")
+	switch oldName = strings.TrimSpace(oldName); {
+	case err != nil:
+		reportFailed(a, r, "could not find the repository on GitHub", outputOrError("", err))
+	case oldName == name:
+		reportUnchanged(a, 1)
+	default:
+		if out, err := a.gh.CaptureEnv(a.ctx, r.dir, ghEnv, "repo", "rename", name, "--yes"); err != nil {
+			reportFailed(a, r, "failed to rename", outputOrError(out, err))
+		} else {
+			reportChanged(a, repoChange{repo: r}, "renamed "+oldName+" to "+name)
+		}
+	}
+	return finishReport(a, "renamed", "unchanged")
 }

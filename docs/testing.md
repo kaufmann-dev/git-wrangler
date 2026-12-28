@@ -106,6 +106,10 @@ GitHub CI owns broader verification:
 - release archive, completion, Homebrew cask, and Scoop manifest smoke checks
 - `git diff --check`
 
+## Documented Commands
+
+`agents_test.go` parses every example and every `git-wrangler` line in the agent guide, the skill, and the README against the real commands and flags. Start such lines with `git-wrangler`, or put them in backticks, so that the test finds them.
+
 ## Command-Change Checklist
 
 When changing a command, check:
@@ -122,4 +126,5 @@ When changing a command, check:
 - Are stdout and stderr still separated by purpose?
 - Does `--json` tell everything that the human output tells?
 - Do per-repo failures return nonzero without stopping ordered reporting?
+- Does every new command have an example, and does `help agents` still describe the right steps?
 - Do README, AGENTS, `docs/commands.md`, and `docs/cli-design.md` need updates?

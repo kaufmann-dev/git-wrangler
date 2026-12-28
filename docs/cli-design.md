@@ -267,8 +267,8 @@ When the keyring is unavailable, skip GitHub OAuth and AI API-key prompts, conti
 
 ### `rename-repo`
 
-Require prompting availability before doing work. When secure credential storage is unavailable, hide backend errors and direct users to `GIT_WRANGLER_GITHUB_TOKEN`. Keep sequential interaction. Show auth source once. Use a repo header and concise prompts for each repository. Print active interaction skips/failures inline. End with a summary.
+With `--name`, rename the one `--repo` without prompts and print one result line. Otherwise, require prompting availability before doing work. When secure credential storage is unavailable, hide backend errors and direct users to `GIT_WRANGLER_GITHUB_TOKEN`. Keep sequential interaction. Show auth source once. Use a repo header and concise prompts for each repository. Print active interaction skips/failures inline. End with a summary.
 
 ### `root`, `help`, `completion`, and `version`
 
-Keep the root landing banner. Keep Cobra-generated `help` and `completion`. `version` stays compact; `version --json` remains unchanged.
+Keep the root landing banner. Keep Cobra-generated `help` and `completion`. Every command that does something shows one to three examples in its `--help`. `help agents` is a Cobra help topic with the guide for AI agents; the landing page points to it. Keep the guide short, because agents read all of it before they start. `version` stays compact; `version --json` remains unchanged.
