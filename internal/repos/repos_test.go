@@ -361,3 +361,43 @@ func TestDiscoverSkipsUnreadableDirectories(t *testing.T) {
 		t.Fatalf("repos = %#v, want only %s", repositories, repoDir)
 	}
 }
+
+func TestDiscoverContinuesWhenFoldersDisappear(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{"a/.git", "c/.git"} {
+		if err := writeFakeGitDirForTest(filepath.Join(root, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vanishing := filepath.Join(root, "b")
+	if err := os.Mkdir(vanishing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repositories, err := Discover(context.Background(), root, func(count int) {
+		if count == 1 {
+			if err := os.Remove(vanishing); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err != nil || len(repositories) != 2 {
+		t.Fatalf("repos = %#v, err = %v, want a and c", repositories, err)
+	}
+}
+
+func TestDiscoverNeverReadsKernelFolders(t *testing.T) {
+	for dir, want := range map[string]bool{"/proc": true, "/sys": true, "/proc/1": false, "/work/proc": false, "/work/sys": false} {
+		if got := isKernelDir(dir); got != want {
+			t.Errorf("isKernelDir(%q) = %v, want %v", dir, got, want)
+		}
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := writeFakeGitDirForTest(filepath.Join(root, "proc", ".git")); err != nil {
+		t.Fatal(err)
+	}
+	repositories, err := Discover(context.Background(), ".", nil)
+	if err != nil || len(repositories) != 1 {
+		t.Fatalf("repos = %#v, err = %v, want the project named proc", repositories, err)
+	}
+}

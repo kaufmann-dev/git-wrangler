@@ -24,6 +24,15 @@ func Discover(ctx context.Context, root string, onFound func(count int)) ([]Repo
 	if root == "" {
 		root = "."
 	}
+	// Joined with paths below a relative root, this gives their absolute form.
+	base := ""
+	if !filepath.IsAbs(root) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, err
+		}
+		base = cwd
+	}
 	var found []Repository
 	add := func(gitDir, dir string) {
 		found = append(found, Repository{GitDir: gitDir, Dir: dir, Display: DisplayName(dir)})
@@ -36,7 +45,7 @@ func Discover(ctx context.Context, root string, onFound func(count int)) ([]Repo
 			return ctx.Err()
 		}
 		if err != nil {
-			if path != root && errors.Is(err, fs.ErrPermission) {
+			if path != root && canSkip(err) {
 				return filepath.SkipDir
 			}
 			return err
@@ -66,7 +75,7 @@ func Discover(ctx context.Context, root string, onFound func(count int)) ([]Repo
 			add(path, DirFromGitDir(path))
 			return filepath.SkipDir
 		}
-		if d.Name() == "node_modules" && path != root {
+		if path != root && (d.Name() == "node_modules" || isKernelDir(filepath.Join(base, path))) {
 			return filepath.SkipDir
 		}
 		return nil
@@ -76,6 +85,18 @@ func Discover(ctx context.Context, root string, onFound func(count int)) ([]Repo
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].Dir < found[j].Dir })
 	return found, nil
+}
+
+// canSkip accepts folders that this user may not read, and folders that another
+// program deleted during the search.
+func canSkip(err error) bool {
+	return errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist)
+}
+
+// isKernelDir reports whether dir shows the state of the system instead of
+// files. Reading it fails whenever a process ends at that moment.
+func isKernelDir(dir string) bool {
+	return dir == "/proc" || dir == "/sys"
 }
 
 func ResolveExact(path string) (Repository, error) {
