@@ -12,6 +12,9 @@ import (
 	"golang.org/x/term"
 )
 
+// progress is one transient status line on stderr. It redraws only when work
+// starts or ends: Git and SSH may ask for a password on the same terminal, and a
+// timer-driven spinner would erase their prompt. A total of zero means unknown.
 type progress struct {
 	mu          sync.Mutex
 	writer      io.Writer
@@ -29,15 +32,37 @@ type progress struct {
 var termGetSize = term.GetSize
 
 func newProgress(a *app, label string, total int) *progress {
-	if total <= 1 || a.json {
+	interactive := ui.UnicodeEnabled(a.stderr)
+	if a.json || total < 1 || (total == 1 && !interactive) {
 		return nil
 	}
-	return &progress{
-		writer:      a.stderr,
-		interactive: ui.IsTerminal(a.stderr),
-		label:       label,
-		total:       total,
+	p := &progress{writer: a.stderr, interactive: interactive, label: label, total: total}
+	if interactive {
+		p.write("")
 	}
+	return p
+}
+
+// newActivity shows a single step whose size is unknown, only on a terminal.
+func newActivity(a *app, label string) *progress {
+	if a.json || !ui.UnicodeEnabled(a.stderr) {
+		return nil
+	}
+	p := &progress{writer: a.stderr, interactive: true, label: label}
+	p.write("")
+	return p
+}
+
+// progressClosingWriter erases open progress lines before other text is
+// printed, so that the text never lands on a progress line.
+type progressClosingWriter struct {
+	writer io.Writer
+	close  func()
+}
+
+func (w progressClosingWriter) Write(p []byte) (int, error) {
+	w.close()
+	return w.writer.Write(p)
 }
 
 func (p *progress) start(detail string) {
@@ -199,7 +224,7 @@ func (p *progress) done() {
 		return
 	}
 	if p.interactive {
-		fmt.Fprintln(p.writer)
+		p.clear()
 	}
 	p.closed = true
 }
@@ -207,7 +232,13 @@ func (p *progress) done() {
 func (p *progress) write(detail string) {
 	if p.interactive {
 		p.clear()
-		prefix := fmt.Sprintf("%s: [%s] %d/%d ", p.label, p.bar(20), p.current, p.total)
+		prefix := p.label + ": "
+		switch {
+		case p.total > 1:
+			prefix += fmt.Sprintf("[%s] %d/%d ", p.bar(20), p.current, p.total)
+		case detail == "":
+			prefix = p.label + "..."
+		}
 		w := 0
 		if file, ok := p.writer.(*os.File); ok {
 			if tw, _, err := termGetSize(int(file.Fd())); err == nil && tw > 0 {

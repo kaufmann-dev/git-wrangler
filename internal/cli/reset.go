@@ -49,6 +49,7 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	failures := []resetFailure{}
 	progress := newProgress(a, "Preparing resets", len(repos))
 	for _, r := range repos {
+		progress.start(r.display)
 		branchOut, err := a.git.CurrentBranch(a.ctx, r.dir)
 		if err != nil {
 			failures = append(failures, resetFailure{subject: r.display + ": could not determine current branch", output: err.Error()})

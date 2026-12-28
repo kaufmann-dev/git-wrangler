@@ -191,7 +191,10 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 		a.error("Git Wrangler GitHub auth is required for rename-repo. Run 'git-wrangler init' or 'git-wrangler config set github.auth'.")
 		return 1
 	}
-	if err := a.gh.ValidateAuth(a.ctx, ghEnv); err != nil {
+	progress := newActivity(a, "Checking GitHub authentication")
+	err = a.gh.ValidateAuth(a.ctx, ghEnv)
+	progress.done()
+	if err != nil {
 		a.plainErrorf("GitHub authentication failed: %s", err.Error())
 		return 1
 	}
@@ -206,7 +209,9 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 	skipped := 0
 	failed := 0
 	for i, r := range repos {
+		progress := newActivity(a, "Looking up "+r.display+" on GitHub")
 		oldName, err := a.gh.StdoutEnv(a.ctx, r.dir, ghEnv, "repo", "view", "--json", "name", "-q", ".name")
+		progress.done()
 		if err != nil {
 			renderStatusLine(a, a.stdout, statusSkip, r.display, "no remote or not a GitHub repository")
 			skipped++

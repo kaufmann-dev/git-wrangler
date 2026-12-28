@@ -49,7 +49,11 @@ func (a *app) runCapture(dir string, env []string, name string, args ...string) 
 }
 
 func findGitRepositories(a *app, root string) ([]repo, error) {
-	discovered, err := repos.Discover(a.ctx, root, nil)
+	progress := newActivity(a, "Finding repositories")
+	defer progress.done()
+	discovered, err := repos.Discover(a.ctx, root, func(count int) {
+		progress.message(fmt.Sprintf("%d found", count))
+	})
 	if err != nil {
 		return nil, err
 	}

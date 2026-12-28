@@ -100,6 +100,10 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 
 	scanProgress := newProgress(a, "Scanning repositories", len(aiRepos))
 	apiProgress := (*progress)(nil)
+	closeProgress := func() {
+		scanProgress.done()
+		apiProgress.done()
+	}
 	plan, err := ai.Generate(a.ctx, aiRepos, ai.Config{
 		BaseURL:          settings.Config.AI.BaseURL,
 		Model:            settings.Config.AI.Model,
@@ -120,40 +124,24 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 			case "Sending API requests":
 				updateAIRequestProgress(a, &apiProgress, event)
 			case "Scanning repositories":
-				if event.Total <= 1 {
-					return
-				}
 				if event.Current == 0 {
 					scanProgress.startWork(progressEventKey(event), progressEventDetail(event))
 					return
 				}
 				scanProgress.finish(progressEventKey(event), progressEventDetail(event))
 			case "Scanning commits":
-				if event.Total <= 1 {
-					return
+				if event.Current > 0 {
+					scanProgress.update(progressEventKey(event), progressEventDetail(event))
 				}
-				if event.Current == 0 {
-					return
-				}
-				scanProgress.update(progressEventKey(event), progressEventDetail(event))
-			default:
-				if event.Total <= 1 {
-					return
-				}
-				if event.Current == 0 {
-					return
-				}
-				scanProgress.message(fmt.Sprintf("%s %d/%d", event.Phase, event.Current, event.Total))
 			}
 		},
-	}, a.stderr, func(question string) bool {
+	}, progressClosingWriter{writer: a.stderr, close: closeProgress}, func(question string) bool {
 		if opts.confirmation.yes {
 			return true
 		}
 		return confirm(a, question) == confirmationAccepted
 	})
-	scanProgress.done()
-	apiProgress.done()
+	closeProgress()
 	if a.promptFailed {
 		return 1
 	}
@@ -288,16 +276,16 @@ func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string) int {
 }
 
 func updateAIRequestProgress(a *app, apiProgress **progress, event ai.ProgressEvent) {
-	if event.Total <= 1 {
-		if event.Error && event.Detail != "" {
-			fmt.Fprintln(a.stderr, aiProgressDetail(a, event))
-		}
-		return
-	}
 	if *apiProgress == nil {
 		*apiProgress = newProgress(a, event.Phase, event.Total)
 	}
 	detail := aiProgressDetail(a, event)
+	if *apiProgress == nil {
+		if event.Error && detail != "" {
+			fmt.Fprintln(a.stderr, detail)
+		}
+		return
+	}
 	if event.Error {
 		(*apiProgress).log(detail)
 		return

@@ -224,6 +224,53 @@ func TestAIRequestProgressLogsSingleBatchRetry(t *testing.T) {
 	}
 }
 
+func TestProgressErasesItsLineWhenDone(t *testing.T) {
+	var stderr bytes.Buffer
+	progress := &progress{writer: &stderr, interactive: true, label: "Testing progress", total: 2}
+
+	progress.start("repo-a")
+	progress.done()
+	progress.start("repo-b")
+
+	if out := stderr.String(); !strings.HasSuffix(out, "0/2 repo-a\r\x1b[J") {
+		t.Fatalf("closed progress must leave an empty line behind, got %q", out)
+	}
+}
+
+func TestProgressOmitsBarForSingleAndUnknownTotals(t *testing.T) {
+	for _, total := range []int{0, 1} {
+		var stderr bytes.Buffer
+		progress := &progress{writer: &stderr, interactive: true, label: "Testing progress", total: total}
+
+		progress.write("")
+		progress.message("repo-a")
+
+		if got, want := stderr.String(), "Testing progress...\r\x1b[JTesting progress: repo-a"; got != want {
+			t.Fatalf("total %d output = %q, want %q", total, got, want)
+		}
+	}
+}
+
+func TestProgressStaysSilentWithoutTerminalForSingleAndUnknownTotals(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	a := newApp(context.Background(), fakeRunner{}, strings.NewReader(""), &stdout, &stderr)
+	if newProgress(a, "Testing progress", 0) != nil || newProgress(a, "Testing progress", 1) != nil || newActivity(a, "Testing progress") != nil {
+		t.Fatal("progress without a terminal should be nil for single and unknown totals")
+	}
+}
+
+func TestProgressClosingWriterErasesLineBeforeText(t *testing.T) {
+	var stderr bytes.Buffer
+	progress := &progress{writer: &stderr, interactive: true, label: "Scanning", total: 2}
+	progress.start("repo-a")
+
+	io.WriteString(progressClosingWriter{writer: &stderr, close: progress.done}, "Data send notice\n")
+
+	if out := stderr.String(); !strings.HasSuffix(out, "0/2 repo-a\r\x1b[JData send notice\n") {
+		t.Fatalf("text was written onto the progress line: %q", out)
+	}
+}
+
 func TestVisibleWidth(t *testing.T) {
 	tests := []struct {
 		input string

@@ -70,7 +70,7 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 	}
 
 	listArgs := githubcli.RepoListArgs(opts.user, opts.visibility, "1")
-	out, err := stdoutGitHubWithRetry(a, "", ghEnv, listArgs...)
+	out, err := listGitHubRepositories(a, ghEnv, listArgs)
 	if err != nil {
 		renderErrorBlock(a, "could not list repositories", err.Error())
 		return 1
@@ -102,7 +102,7 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 	}
 
 	listArgs = githubcli.RepoListArgs(opts.user, opts.visibility, strconv.Itoa(opts.limit))
-	reposOut, err := stdoutGitHubWithRetry(a, "", ghEnv, listArgs...)
+	reposOut, err := listGitHubRepositories(a, ghEnv, listArgs)
 	if err != nil {
 		renderErrorBlock(a, "could not list repositories", err.Error())
 		return 1
@@ -150,6 +150,12 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 		summaryCount{label: "failed", value: failed, color: a.ui.Red},
 	)
 	return status
+}
+
+func listGitHubRepositories(a *app, ghEnv, args []string) (string, error) {
+	progress := newActivity(a, "Listing GitHub repositories")
+	defer progress.done()
+	return stdoutGitHubWithRetry(a, "", ghEnv, args...)
 }
 
 type cloneResult struct {

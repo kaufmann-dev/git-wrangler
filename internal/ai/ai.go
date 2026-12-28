@@ -185,7 +185,6 @@ func Generate(ctx context.Context, repos []Repository, cfg Config, out io.Writer
 		cfg.Git = git.New(nil)
 	}
 
-	fmt.Fprintln(out, "Scanning repositories and preparing redacted commit context...")
 	items, stats, err := collectItems(ctx, repos, cfg.Git, cfg.SkipConventional, cfg.RequireScope, progressFunc(cfg, out))
 	if err != nil {
 		return nil, err

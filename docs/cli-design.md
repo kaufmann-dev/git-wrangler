@@ -58,11 +58,15 @@ Do not use decorative boxes, emojis, gradients in command output, or heavy separ
 
 Use `newProgress` for long-running bulk phases. Prefer one progress surface per phase, such as `Checking status`, `Pulling repositories`, `Sending API requests`, or `Applying AI rewrites`.
 
+Show something at once: repository discovery and single GitHub calls use `newActivity`, which needs no known total, and every progress line is drawn when it is created. With one target, the line names it without a bar.
+
+Redraw only when work starts or ends. Git and SSH may ask for a password on the same terminal, and a timer-driven spinner would erase their prompt.
+
 Remote-aware reporting and history rewrite planning commands use `Fetching repositories` progress for their automatic `git fetch --prune origin` refresh in human output. JSON mode has no progress, including no fetch progress.
 
-Interactive progress is transient. Non-TTY progress is line-oriented and throttled. JSON mode has no progress.
+Interactive progress is transient: closing it erases the line, so only results stay on screen. Non-TTY progress is line-oriented and throttled, and silent for a single target. JSON mode has no progress.
 
-Call `finishProgressBeforeOutput` or rely on worker helpers that close progress before printing durable output. Do not print tables, previews, summaries, repo blocks, warnings, prompts, or error blocks while progress is active.
+Call `finishProgressBeforeOutput` or rely on worker helpers that close progress before printing durable output. Code that prints on its own while a progress line may be open must write through `progressClosingWriter`. Do not print tables, previews, summaries, repo blocks, warnings, prompts, or error blocks while progress is active.
 
 ## Tables
 
