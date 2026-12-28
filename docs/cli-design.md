@@ -60,7 +60,7 @@ Use `newProgress` for long-running bulk phases. Prefer one progress surface per 
 
 Show something at once: repository discovery and single GitHub calls use `newActivity`, which needs no known total, and every progress line is drawn when it is created. With one target, the line names it without a bar.
 
-Redraw only when work starts or ends. Git and SSH may ask for a password on the same terminal, and a timer-driven spinner would erase their prompt.
+Redraw only when work starts or ends, not on a timer.
 
 Remote-aware reporting and history rewrite planning commands use `Fetching repositories` progress for their automatic `git fetch --prune origin` refresh in human output. JSON mode has no progress, including no fetch progress.
 

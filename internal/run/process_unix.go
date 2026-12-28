@@ -9,8 +9,12 @@ import (
 	"syscall"
 )
 
+// configureCommandCancellation gives the child its own session, so the whole
+// process tree can be killed. Without a controlling terminal, SSH also fails at
+// once when it needs a passphrase. In a mere background process group, it would
+// be stopped by SIGTTIN or SIGTTOU and hang until the timeout.
 func configureCommandCancellation(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.WaitDelay = commandWaitDelay
 	cmd.Cancel = func() error {
 		return cancelCommand(cmd)
@@ -18,10 +22,10 @@ func configureCommandCancellation(cmd *exec.Cmd) {
 }
 
 // configureInteractiveCommand configures a child that must own the controlling
-// terminal, such as an editor. It deliberately does not set Setpgid: keeping the
-// child in git-wrangler's foreground process group lets it read and write the
-// terminal, whereas a background process group would raise SIGTTIN/SIGTTOU and
-// stop the editor before it could open.
+// terminal, such as an editor. It deliberately sets neither Setsid nor Setpgid:
+// keeping the child in git-wrangler's foreground process group lets it read and
+// write the terminal, whereas a background process group would raise
+// SIGTTIN/SIGTTOU and stop the editor before it could open.
 func configureInteractiveCommand(cmd *exec.Cmd) {
 	cmd.WaitDelay = commandWaitDelay
 	cmd.Cancel = func() error {

@@ -38,7 +38,7 @@ Long-running bulk phases should report progress to stderr with the shared progre
 
 `internal/githubcli` owns `gh` subprocess behavior. `clone` and `rename-repo` must keep using `gh` as the GitHub transport and pass Git Wrangler-owned tokens through outbound `GH_TOKEN`/`GH_HOST` transport variables, with `GH_ENTERPRISE_TOKEN` for GitHub Enterprise Server hosts; do not reimplement repository listing, clone, rename, or edit flows.
 
-`internal/run` owns command execution wrappers, optional streaming stdout with buffered fake-runner fallback, default subprocess timeouts, and concurrency-safe fake-command support for tests.
+`internal/run` owns command execution wrappers, optional streaming stdout with buffered fake-runner fallback, default subprocess timeouts, and concurrency-safe fake-command support for tests. Captured commands run in their own session without a terminal, so they can never ask for a password; keep it that way, because a prompt in a background process group is stopped by the system and hangs until the timeout.
 
 `internal/ui` owns output streams, colors, plain output behavior, status vocabulary, prompts, and terminal detection. Never call `Fd()` on a file that relies on a read deadline, because it disables the deadline; use `SyscallConn()`.
 

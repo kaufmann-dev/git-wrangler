@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,5 +123,25 @@ func TestPythonBytesLiteral(t *testing.T) {
 	want := `b'emoji \xf0\x9f\x98\x80 caf\xc3\xa9 \'quote\' \\slash\n'`
 	if got != want {
 		t.Fatalf("literal = %q, want %q", got, want)
+	}
+}
+
+func TestCaptureRemoteFailsAtOnceWhenCredentialsAreMissing(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_ASKPASS", "")
+	t.Setenv("SSH_ASKPASS", "")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	out, err := New(nil).CaptureRemote(context.Background(), t.TempDir(), nil, "ls-remote", server.URL+"/repo.git")
+	if err == nil || !strings.Contains(out, "terminal prompts disabled") {
+		t.Fatalf("out = %q, err = %v; want a missing-credentials failure", out, err)
 	}
 }

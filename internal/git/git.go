@@ -49,7 +49,9 @@ func (c Client) CaptureRemote(ctx context.Context, dir string, env []string, arg
 	remoteCtx, cancel := context.WithTimeout(ctx, RemoteTimeout)
 	defer cancel()
 	// Callers recognize up-to-date results and transient failures by Git's English messages.
-	env = append(slices.Clone(env), "LANGUAGE=en")
+	// Nobody can answer a credential prompt while many repositories run at once, so
+	// let Git fail with a clear message instead.
+	env = append(slices.Clone(env), "LANGUAGE=en", "GIT_TERMINAL_PROMPT=0")
 	out, err := c.Capture(remoteCtx, dir, env, args...)
 	if err != nil && errors.Is(remoteCtx.Err(), context.DeadlineExceeded) {
 		return out, RemoteTimeoutError{Operation: remoteOperation(args), Timeout: RemoteTimeout}

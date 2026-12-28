@@ -160,7 +160,7 @@ Human output follows `docs/cli-design.md`: progress and prompts on stderr, durab
 
 ### `fetch`
 
-`pull`, `fetch`, `push`, and automatic `git fetch --prune origin` refreshes use a 30-second timeout per repository. Timeouts are per-repository failures and include the repository plus operation, such as `golden-blog: git pull timed out after 30s`. Timed-out subprocesses terminate their child process tree so helper processes cannot hold the command open after the timeout. Local Git operations and history rewrite subprocesses keep the default longer subprocess timeout.
+`pull`, `fetch`, `push`, and automatic `git fetch --prune origin` refreshes use a 30-second timeout per repository. They never ask for a password: a repository whose credentials are missing fails at once with the message from Git or SSH, so use a credential helper or an SSH agent. Timeouts are per-repository failures and include the repository plus operation, such as `golden-blog: git pull timed out after 30s`. Timed-out subprocesses terminate their child process tree so helper processes cannot hold the command open after the timeout. Local Git operations and history rewrite subprocesses keep the default longer subprocess timeout.
 
 `fetch` runs `git fetch origin` for every target repository. `fetch --prune` runs `git fetch --prune origin`. Transient transport failures are retried with short backoff; missing or invalid `origin` remotes are not retried and count as per-repository failures. Repositories where Git reports updated refs are listed; the others are counted as up to date.
 

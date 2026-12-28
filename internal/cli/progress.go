@@ -13,8 +13,7 @@ import (
 )
 
 // progress is one transient status line on stderr. It redraws only when work
-// starts or ends: Git and SSH may ask for a password on the same terminal, and a
-// timer-driven spinner would erase their prompt. A total of zero means unknown.
+// starts or ends. A total of zero means unknown.
 type progress struct {
 	mu          sync.Mutex
 	writer      io.Writer
