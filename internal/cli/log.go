@@ -11,6 +11,7 @@ import (
 
 	"github.com/kaufmann-dev/git-wrangler/internal/ai"
 	"github.com/kaufmann-dev/git-wrangler/internal/conventional"
+	"github.com/kaufmann-dev/git-wrangler/internal/trailers"
 	"github.com/kaufmann-dev/git-wrangler/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -31,6 +32,7 @@ type logOptions struct {
 	unconventional bool
 	branches       bool
 	summary        bool
+	diff           bool
 }
 
 type logEntry struct {
@@ -86,14 +88,12 @@ func runLogForRepos(a *app, repos []repo, opts logOptions) int {
 	}
 
 	entries := []logEntry{}
-	failed := 0
 	for _, result := range results {
 		if result.defaultFallback {
 			renderWarning(a, fmt.Sprintf("%s: origin/HEAD unavailable; using current HEAD", result.repo.display))
 		}
 		if result.err != nil {
-			renderErrorBlock(a, fmt.Sprintf("%s: could not scan log", result.repo.display), result.err.Error())
-			failed++
+			reportFailed(a, result.repo, "could not scan log", result.err.Error())
 			continue
 		}
 		entries = append(entries, result.entries...)
@@ -107,9 +107,14 @@ func runLogForRepos(a *app, repos []repo, opts logOptions) int {
 		}
 		return entries[i].hash < entries[j].hash
 	})
+	matched := len(entries)
 	if opts.limit > 0 && len(entries) > opts.limit {
 		entries = entries[:opts.limit]
 	}
+	if a.json {
+		return reportLog(a, entries, matched, len(repos), opts.diff)
+	}
+	failed := a.report.count(rowFailed)
 
 	if opts.summary {
 		renderLogSummary(a, entries, len(repos), failed)
@@ -119,10 +124,69 @@ func runLogForRepos(a *app, repos []repo, opts logOptions) int {
 	} else {
 		renderLogTable(a, entries, len(repos) > 1)
 	}
-	if failed > 0 {
+	return failureCode(failed)
+}
+
+type logJSONCommit struct {
+	Path         string   `json:"path"`
+	Commit       string   `json:"commit"`
+	Author       string   `json:"author"`
+	Email        string   `json:"email"`
+	Date         string   `json:"date"`
+	Subject      string   `json:"subject"`
+	Type         string   `json:"type"`
+	Scope        string   `json:"scope"`
+	Breaking     bool     `json:"breaking"`
+	Conventional bool     `json:"conventional"`
+	Generated    bool     `json:"generated"`
+	Coauthors    []string `json:"coauthors"`
+	Diff         string   `json:"diff,omitempty"`
+}
+
+// reportLog fills the JSON document. The summary tells how many commits matched
+// before --limit, so that a cut list is never taken for a complete one.
+func reportLog(a *app, entries []logEntry, matched, repositories int, withDiff bool) int {
+	type logCommit struct {
+		row logJSONCommit
+		err error
+	}
+	commits := parallelItemsWithWorkersProgress(a.ctx, entries, readOnlyWorkerCount(len(entries)), nil, nil, func(entry logEntry) logCommit {
+		commit := logCommit{row: logJSONCommit{
+			Path:         entry.repo.dir,
+			Commit:       entry.hash,
+			Author:       entry.author,
+			Email:        entry.email,
+			Date:         entry.date.Format(time.RFC3339),
+			Subject:      entry.rawSubject,
+			Type:         entry.parsed.Type,
+			Scope:        entry.parsed.Scope,
+			Breaking:     entry.parsed.Breaking,
+			Conventional: ai.IsConventional(entry.message),
+			Generated:    entry.generated(),
+			Coauthors:    []string{},
+		}}
+		for _, coauthor := range trailers.Coauthors(entry.message) {
+			commit.row.Coauthors = append(commit.row.Coauthors, fmt.Sprintf("%s <%s>", coauthor.Name, coauthor.Email))
+		}
+		if withDiff {
+			commit.row.Diff, commit.err = ai.CommitExcerpt(a.ctx, a.git, entry.repo.dir, entry.hash)
+		}
+		return commit
+	})
+	if interrupted(a) {
 		return 1
 	}
-	return 0
+	rows := make([]logJSONCommit, 0, len(commits))
+	for i, commit := range commits {
+		if commit.err != nil {
+			reportFailed(a, entries[i].repo, "could not read the diff of "+prefix(entries[i].hash), commit.err.Error())
+		}
+		rows = append(rows, commit.row)
+	}
+	failed := a.report.count(rowFailed)
+	a.report.summary = map[string]int{"commits": len(rows), "matched": matched, "repositories": repositories, "failed": failed}
+	a.report.extra = map[string]any{"commits": rows}
+	return failureCode(failed)
 }
 
 func logOptionsFromCommand(a *app, cmd *cobra.Command) (logOptions, bool) {
@@ -139,6 +203,11 @@ func logOptionsFromCommand(a *app, cmd *cobra.Command) (logOptions, bool) {
 		authors:        stringArrayFlagValues(cmd, "author"),
 		unconventional: boolFlagValue(cmd, "unconventional"),
 		branches:       boolFlagValue(cmd, "branches"),
+		diff:           boolFlagValue(cmd, "diff"),
+	}
+	if opts.diff && !jsonOptionsFromCommand(cmd).enabled {
+		a.plainErrorf("--diff requires --json.")
+		return logOptions{}, false
 	}
 	if err := validateAuthorEmails(opts.authors); err != nil {
 		a.plainErrorf("%s", err.Error())

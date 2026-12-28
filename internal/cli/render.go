@@ -20,26 +20,6 @@ func changedCount(a *app, label string, value int) summaryCount {
 	return summaryCount{label: label, value: value, color: a.ui.Green}
 }
 
-// unchangedCount counts repositories that had nothing to do. They are not listed.
-func unchangedCount(a *app, label string, value int) summaryCount {
-	return summaryCount{label: label, value: value, color: a.ui.Muted}
-}
-
-// skippedCount counts SKIP lines and repositories of a declined confirmation.
-func skippedCount(a *app, value int) summaryCount {
-	return summaryCount{label: "skipped", value: value, color: a.ui.Yellow, hideZero: true}
-}
-
-func failedCount(a *app, value int) summaryCount {
-	return summaryCount{label: "failed", value: value, color: a.ui.Red}
-}
-
-// targetRow names one repository that a confirmation is about.
-type targetRow struct {
-	name    string
-	commits int
-}
-
 type keyValueRow struct {
 	key   string
 	value string
@@ -90,35 +70,18 @@ func repositoryCount(count int) string {
 	return countOf(count, "repository", "repositories")
 }
 
-// renderChanged reports one repository that the command changed.
-func renderChanged(a *app, name, detail string) {
-	renderStatusLine(a, a.stdout, statusOK, name, detail)
-}
-
-func renderDeclined(a *app) {
-	renderStatusLine(a, a.stdout, statusSkip, "declined", "nothing was changed")
-}
-
 // renderTargets names the repositories a following confirmation is about.
-func renderTargets(a *app, rows []targetRow) {
+func renderTargets(a *app, changes []repoChange) {
 	columns := []tableColumn{{header: "Repository"}}
-	if len(rows) > 0 && rows[0].commits > 0 {
+	if len(changes) > 0 && changes[0].commits > 0 {
 		columns = append(columns, tableColumn{header: "Commits"})
 	}
-	cells := make([][]string, 0, len(rows))
-	for _, row := range rows {
-		cells = append(cells, []string{row.name, fmt.Sprintf("%d", row.commits)})
+	cells := make([][]string, 0, len(changes))
+	for _, change := range changes {
+		cells = append(cells, []string{change.repo.display, fmt.Sprintf("%d", change.commits)})
 	}
 	renderTable(a, columns, cells)
 	fmt.Fprintln(a.stdout)
-}
-
-func repositoryTargets(repos []repo) []targetRow {
-	rows := make([]targetRow, 0, len(repos))
-	for _, r := range repos {
-		rows = append(rows, targetRow{name: r.display})
-	}
-	return rows
 }
 
 func renderStatusLine(a *app, stream io.Writer, state statusState, subject, detail string) {
@@ -181,6 +144,7 @@ func outputOrError(output string, err error) string {
 
 func renderWarning(a *app, message string) {
 	renderStatusLine(a, a.stderr, statusWarn, message, "")
+	a.report.warnings = append(a.report.warnings, message)
 }
 
 func renderNotice(a *app, title string, rows []keyValueRow, bodyLines []string) {

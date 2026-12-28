@@ -21,6 +21,7 @@ const (
 	confirmationAccepted
 	confirmationUnavailable
 	confirmationCancelled
+	confirmationDryRun
 )
 
 var errPromptCancelled = errors.New("prompt cancelled")

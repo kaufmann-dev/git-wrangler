@@ -20,7 +20,7 @@ Prompting is available only when both stdin and stderr are TTYs. Missing require
 values prompt automatically when prompting is available and fail otherwise,
 including when `--yes` is present. A command that reaches a final confirmation
 without prompting availability fails nonzero and tells the user to pass
-`--yes`. `--yes` and `-y` skip confirmations only.
+`--yes` or `--dry-run`. `--yes` and `-y` skip confirmations only.
 
 Visible and hidden TTY prompts support cursor-aware line editing. Hidden values
 remain unrendered, and prompt history is not retained between fields.
@@ -37,7 +37,7 @@ Command-local `--guided` is available on `activity`, `log`, `clone`, `pull`, `fe
 `rewrite-dates`, `rewrite-hours`, `rollback-rewrites`, `info`, and `status`. It prompts for all command-specific
 behavior options, applies answers through Cobra flag setters, and prints the
 selected configuration to stderr before execution. It excludes meta flags such
-as `--help`, `--version`, `--guided`, `--yes`, and `--json`.
+as `--help`, `--version`, `--guided`, `--yes`, `--dry-run`, and `--json`.
 
 `--guided` fails outside a TTY and cannot be combined with `--json`.
 `rewrite-dates --guided` selects the target-range mode before asking for the
@@ -87,7 +87,9 @@ a TTY.
 | `--year`, `--user`, `--all`, `--global-scale`                                                       | `activity`                                                                                                                                                                                                              | Filters activity by UTC author year or exact case-insensitive author identity, selects all normal refs, or uses one scale across rendered years.                                                                                                                                                                      |
 | `--limit`, `--since`, `--until`, `--type`, `--scope`, `--unconventional`, `--branches`, `--summary` | `log`                                                                                                                                                                                                                   | Limits globally after merging repositories, filters by local author date, Conventional Commit type or `other`, exact parsed scope, or missing Conventional Commit format, scans all local branches instead of the default branch, and optionally prints a summary line with type and scope bar charts before entries. |
 | `--yes`                                                                                             | `commit`, `fix-gitignore`, `license`, `push`, `rename-branch`, `reset`, `untrack`, `remove-secrets`, `rewrite-authors`, `rewrite-coauthors *`, `rewrite-commits`, `rewrite-dates`, `rewrite-hours`, `rollback-rewrites` | Skips confirmation prompts only. Multi-repository commands ask at most one confirmation for the candidate set. It does not fill required values such as names, branches, config values, or secrets.                                                                                                                   |
-| `--json`                                                                                            | `status`, `info`, `review`, `doctor`, `config show`, `version`                                                                                                                                                          | Emits exactly one JSON document on stdout. Suppresses progress, colors, prompts, and human summaries.                                                                                                                                                                                                                 |
+| `--dry-run`                                                                                         | every command with `--yes`, and `clone`                                                                                                                                                                                 | Shows the preview and changes nothing, even with `--yes`. Runs the same checks, including the refresh of `origin`. AI commands send nothing.                                                                                                                                                                          |
+| `--json`                                                                                            | see [JSON Shape](#json-shape)                                                                                                                                                                                           | Emits exactly one JSON document on stdout, also for errors. Suppresses progress, colors, prompts, and human summaries.                                                                                                                                                                                                |
+| `--diff`                                                                                            | `log`, `review`                                                                                                                                                                                                         | Adds a redacted excerpt of the changes to `--json`.                                                                                                                                                                                                                                                                   |
 | `--no-fetch`                                                                                        | `status`, `info`, `review`, `remove-secrets`, `rewrite-authors`, `rewrite-coauthors *`, `rewrite-commits`, `rewrite-dates`, `rewrite-hours`                                                                             | Uses local remote-tracking refs without the default `git fetch --prune origin` refresh. Intended for offline/local-only runs.                                                                                                                                                                                         |
 | `--force`                                                                                           | `push`                                                                                                                                                                                                                  | Uses `git push --force-with-lease --force-if-includes`, so it never deletes remote commits that the branch did not contain.                                                                                                                                                                                           |
 | `--force-unsafe`                                                                                    | `push`                                                                                                                                                                                                                  | Uses raw `git push --force` after one aggregate confirmation unless `--yes` is also set. Cannot be combined with `--force`.                                                                                                                                                                                           |
@@ -128,29 +130,54 @@ a TTY.
 | History rewrite and origin restore                                                       | `remove-secrets`, `rewrite-authors`, `rewrite-coauthors`, `rewrite-commits`, `rewrite-dates`, `rewrite-hours`                                                                                                                                                                                        |
 | Returns nonzero on per-repo failure                                                      | Bulk commands return nonzero for validation errors, missing dependencies, failed repo operations, partial failures, or failed cleanup. User-declined no-ops remain successful skips.                                                                                                                 |
 | Progress reported to stderr                                                              | Bulk scan/mutation phases that use `newProgress`; ordered summaries and per-repo result blocks remain on stdout/stderr after collection                                                                                                                                                              |
-| JSON output                                                                              | Read-only/introspection JSON commands write one document to stdout and keep stderr empty except Cobra parse errors or unavoidable process-level failures                                                                                                                                             |
+| JSON output                                                                              | One document on stdout and nothing on stderr, also for invalid flags. See [JSON Shape](#json-shape).                                                                                                                                                                                                 |
 | Uses Git Wrangler GitHub credentials                                                     | `clone`, `rename-repo`, `doctor`, `config`, `init`                                                                                                                                                                                                                                                   |
 | Uses Git Wrangler AI settings                                                            | `commit`, `rewrite-commits`, `doctor`, `config`, `init`                                                                                                                                                                                                                                              |
 
 ## JSON Shape
 
-JSON mode is command-local and intentionally limited. It uses this general shape:
+`--json` is command-local. Every command has it except `init`, `config set`, `config unset`, `config file`, `rename-repo`, `completion`, and `help`. Commands that change repositories, and `fetch`, `pull`, and `clone`, return this shape:
 
 ```json
 {
-  "ok": true,
-  "summary": {},
-  "repositories": []
+  "ok": false,
+  "dryRun": false,
+  "summary": {"changed":1,"failed":1,"planned":0,"skipped":0,"unchanged":41},
+  "repositories": [
+    {"name":"api","path":"work/api","status":"changed","detail":"rewrote 3 commits","commits":3},
+    {"name":"web","path":"work/web","status":"failed","error":{"message":"cannot be rewritten: uncommitted changes would be lost; commit or stash them first"}}
+  ],
+  "warnings": []
 }
 ```
 
-Fatal command errors set `ok` to `false` and include `error.message`. Per-repository failures are represented inside `repositories[]` and make the command exit 1. `config show --json` reports credential sources and booleans only; it must not expose stored secrets.
+- `ok` is `false` exactly when the exit code is 1.
+- `dryRun` exists on commands with `--dry-run`.
+- `status` is `changed`, `planned` (by a dry run, or because a confirmation is missing), `skipped`, or `failed`. Repositories with nothing to do have no row and are counted as `unchanged`.
+- `path` is relative to the current directory unless `--repo` was absolute. It is the value to pass to `--repo`. `name` is only the folder name and not unique.
+- `commits` is the number of affected commits. `files` lists the files of `untrack` and `remove-secrets`. `messages` lists the changes of `rewrite-commits` as `commit`, `from`, and `to`, and the new message of `commit` as `to`.
 
-For `status`, `info`, and `review`, JSON mode silently performs the default `git fetch --prune origin` refresh before inspection. Fetch failures are represented as per-repository `error.message` entries, stderr remains empty, and the command exits 1 if any repository fails. `--no-fetch` skips this refresh and reports from local remote-tracking refs.
+An error that stops the command adds `error` with a `message` and one of these codes. Problems in single repositories are rows instead, and have no code.
+
+| Code                    | Meaning                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `invalid_usage`         | Unknown or invalid flags, missing required values, or a `--repo` that is not a repository. |
+| `confirmation_required` | The command needs `--yes`. The planned rows show what it would do.                         |
+| `missing_dependency`    | `git`, `gh`, or `git-filter-repo` is not installed.                                        |
+| `missing_credentials`   | GitHub credentials or AI settings are missing.                                             |
+| `cancelled`             | The command was interrupted.                                                               |
+| `failed`                | Anything else, such as a fetch failure before a history rewrite.                           |
+
+The other commands have their own fields:
+
+- `status`, `info`, and `review` list every repository with its state, and `error` on those that failed. They refresh `origin` silently unless `--no-fetch` is set.
+- `log` returns `commits`, and under `repositories` only those that failed. See [`log`](#log).
+- `activity` returns `days`, a map from `YYYY-MM-DD` to the number of commits.
+- `doctor`, `config show`, and `version` describe the installation. `config show --json` reports credential sources and booleans only; it must not expose stored secrets.
 
 ## Per-Command Notes
 
-Human output follows `docs/cli-design.md`: progress and prompts on stderr, durable results on stdout after progress closes, one `OK` line per changed repository, actionable per-repo skips/failures, and one final `Summary:` line for bulk commands. Repositories with nothing to do are only counted. JSON output follows each command’s documented shape.
+Human output follows `docs/cli-design.md`: progress and prompts on stderr, durable results on stdout after progress closes, one `OK` line per changed repository, actionable per-repo skips/failures, and one final `Summary:` line for bulk commands. Repositories with nothing to do are only counted.
 
 ### `clone`
 
@@ -188,6 +215,8 @@ Entries from all successful repositories are filtered by author date, exact auth
 
 Human output is one dense table. Multi-repository output includes `Date`, `Repository`, `Hash`, `Type`, `Scope`, and `Subject`; exact single-repository output omits `Repository`. `--summary` prints compact type, scope, breaking, shown-commit, repository, and failure counts before the table. Per-repository Git failures are printed as stderr error blocks, successful repositories still render, and any failure makes the command exit 1.
 
+`--json` returns `commits` with `path`, `commit` (the full hash), `author`, `email`, `date`, `subject`, `type`, `scope`, `breaking`, `conventional`, `generated` (written by Git), and `coauthors`. `summary.matched` counts the commits before `--limit`, so a cut list is recognizable. `--diff`, only with `--json`, adds `diff` to each commit: changed files, line counts, and the start of the diff, up to about 4,000 characters. It is redacted like the context for the AI endpoint, and only read for the commits within `--limit`.
+
 ### `info`
 
 `info` compares ahead/behind against `origin/<current branch>`, independent of configured upstream. It refreshes `origin` before collecting status, branch, ahead/behind, branch list, remotes, commit counts, authors, and largest files. With `--no-fetch`, it uses existing local remote-tracking refs. Fetch failures are per-repository failures in both human and JSON modes.
@@ -200,7 +229,7 @@ Human output is one dense table. Multi-repository output includes `Date`, `Repos
 
 An unpublished branch shows all HEAD commits and its full committed snapshot, labeled as a new branch on origin. An unborn repository has zero unpushed commits. Detached HEAD keeps local results available and reports branch comparison unavailable without failing solely for detachment.
 
-Origin is fetched first unless `--no-fetch` is set. Fetch failures retain available local review sections, mark Unpushed unavailable, and exit nonzero. JSON has `staged`, `unstaged`, `untracked`, and `unpushed` file arrays, comparison metadata and nullable counts. `unpushed: []` means no net file changes; `unpushed: null` means unavailable. Actual errors remain per-repository errors with empty stderr in JSON mode.
+Origin is fetched first unless `--no-fetch` is set. Fetch failures retain available local review sections, mark Unpushed unavailable, and exit nonzero. JSON has `staged`, `unstaged`, `untracked`, and `unpushed` file arrays, comparison metadata and nullable counts. `unpushed: []` means no net file changes; `unpushed: null` means unavailable. Actual errors remain per-repository errors with empty stderr in JSON mode. `--diff`, only with `--json`, adds `diff` to repositories with uncommitted changes, in the form that `log --diff` uses. It stages them in a temporary index, never in the real one.
 
 ### `rename-repo`
 

@@ -54,16 +54,11 @@ func runFixGitignore(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	summary := func(updated, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
 	applies := []gitignoreScan{}
-	unchanged, failed := 0, 0
 	for _, scan := range scans {
 		r := scan.repo
 		if scan.err != nil {
-			renderErrorBlock(a, r.display+": could not scan .gitignore candidates", scan.err.Error())
-			failed++
+			reportFailed(a, r, "could not scan .gitignore candidates", scan.err.Error())
 			continue
 		}
 		added := scan.added
@@ -73,36 +68,27 @@ func runFixGitignore(a *app, cmd *cobra.Command, args []string) int {
 			fmt.Fprintln(a.stdout)
 			applies = append(applies, scan)
 		} else {
-			unchanged++
+			reportUnchanged(a, 1)
 		}
 	}
 	if len(applies) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "updated", "unchanged")
 	}
 	renderWarning(a, fmt.Sprintf("This operation will modify .gitignore in %s.", repositoryCount(len(applies))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Apply .gitignore updates for %s?", repositoryCount(len(applies))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
+	changes := changesOf(applies, func(scan gitignoreScan) repoChange {
+		return repoChange{repo: scan.repo, detail: "add to .gitignore: " + strings.Join(scan.added, ", ")}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Apply .gitignore updates for %s?", repositoryCount(len(applies))), nothingChanged, changes) {
+		return finishReport(a, "updated", "unchanged")
 	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, len(applies), failed)
-		return failureCode(failed)
-	}
-	updated := 0
-	for _, apply := range applies {
-		name := apply.repo.display
+	for i, apply := range applies {
 		if err := appendGitignoreEntries(filepath.Join(apply.repo.dir, ".gitignore"), apply.added); err != nil {
-			renderErrorBlock(a, name+": could not update .gitignore", err.Error())
-			failed++
+			reportFailed(a, apply.repo, "could not update .gitignore", err.Error())
 			continue
 		}
-		renderChanged(a, name, "added "+countOf(len(apply.added), "entry", "entries"))
-		updated++
+		reportChanged(a, changes[i], "added "+countOf(len(apply.added), "entry", "entries"))
 	}
-	summary(updated, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "updated", "unchanged")
 }
 
 type gitignoreInventoryEntry struct {

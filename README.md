@@ -77,13 +77,14 @@ git-wrangler status
 git-wrangler help
 ```
 
-| Option        | What it does                                                       |
-| ------------- | ------------------------------------------------------------------ |
-| `--repo PATH` | Work on exactly one repository                                     |
-| `--guided`    | Ask for the command's options before it runs                       |
-| `--no-fetch`  | Do not refresh `origin` first, for example offline                 |
-| `--json`      | Machine-readable output for `status`, `info`, `review`, and others |
-| `--yes`, `-y` | Skip confirmations                                                 |
+| Option        | What it does                                       |
+| ------------- | -------------------------------------------------- |
+| `--repo PATH` | Work on exactly this repository; repeatable        |
+| `--guided`    | Ask for the command's options before it runs       |
+| `--no-fetch`  | Do not refresh `origin` first, for example offline |
+| `--json`      | One JSON document instead of text                  |
+| `--dry-run`   | Show what would change without changing it         |
+| `--yes`, `-y` | Skip confirmations                                 |
 
 Without a keyring, set the credentials as environment variables instead:
 
@@ -176,15 +177,15 @@ git-wrangler rewrite-coauthors remove --trailer Claude-Session
 
 ## Safety
 
-| Topic            | What happens                                                                           |
-| ---------------- | -------------------------------------------------------------------------------------- |
-| Confirmation     | Destructive commands ask first; without a terminal they fail unless you pass `--yes`   |
-| Secrets          | Sensitive files and common secret patterns are redacted before anything goes to the AI |
-| Commits          | Files are staged only after valid AI messages are available                            |
-| Force push       | `push --force` never deletes remote commits you have not seen; `--force-unsafe` does   |
-| Failures         | One failing repository does not stop the others; the run still exits with an error     |
-| Undo             | `rollback-rewrites` undoes all history rewrites and keeps commits made in between      |
-| `remove-secrets` | Cannot be rolled back and clears the rollback data of earlier rewrites                 |
+| Topic            | What happens                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------- |
+| Confirmation     | Destructive commands ask first; without a terminal they fail unless you pass `--yes` or `--dry-run` |
+| Secrets          | Sensitive files and common secret patterns are redacted before anything goes to the AI              |
+| Commits          | Files are staged only after valid AI messages are available                                         |
+| Force push       | `push --force` never deletes remote commits you have not seen; `--force-unsafe` does                |
+| Failures         | One failing repository does not stop the others; the run still exits with an error                  |
+| Undo             | `rollback-rewrites` undoes all history rewrites and keeps commits made in between                   |
+| `remove-secrets` | Cannot be rolled back and clears the rollback data of earlier rewrites                              |
 
 ## Development
 

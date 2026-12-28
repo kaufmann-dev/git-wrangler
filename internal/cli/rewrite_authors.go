@@ -74,25 +74,20 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 	if !refreshOriginForRewriteOptions(a, opts.fetch, repos) {
 		return 1
 	}
-	summary := func(rewritten, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "rewritten", rewritten), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
 	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Preparing author rewrites", len(repos)), func(r repo) rewriteSelectionScan {
 		return scanRewriteSelection(a, r, opts.selection)
 	})
 	if interrupted(a) {
 		return 1
 	}
-	unchanged, failed := 0, 0
 	applies := []authorApply{}
 	for _, scan := range scans {
 		if scan.err != nil {
-			renderErrorBlock(a, scan.repo.display+": "+scan.errLabel, scan.err.Error())
-			failed++
+			reportFailed(a, scan.repo, scan.errLabel, scan.err.Error())
 			continue
 		}
-		if !scan.hasHead || scan.noBranches || scan.noCommits || len(scan.selected) == 0 {
-			unchanged++
+		if len(scan.selected) == 0 {
+			reportUnchanged(a, 1)
 			continue
 		}
 		applies = append(applies, authorApply{
@@ -102,8 +97,7 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 		})
 	}
 	if len(applies) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "rewritten", "unchanged")
 	}
 	renderNotice(a, "Author Rewrite", []keyValueRow{
 		{key: "Repositories", value: fmt.Sprintf("%d", len(applies))},
@@ -111,23 +105,16 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 		{key: "New email", value: opts.email},
 		{key: "Commit filter", value: opts.selection.description()},
 	}, nil)
-	if !opts.confirmation.yes {
-		targets := make([]targetRow, 0, len(applies))
-		for _, apply := range applies {
-			targets = append(targets, targetRow{name: apply.repo.display, commits: len(apply.hashes)})
-		}
+	changes := changesOf(applies, func(apply authorApply) repoChange {
+		return repoChange{repo: apply.repo, detail: "rewrite " + countOf(len(apply.hashes), "commit", "commits"), commits: len(apply.hashes)}
+	})
+	if opts.confirmation.listsTargets() {
 		fmt.Fprintln(a.stderr)
-		renderTargets(a, targets)
+		renderTargets(a, changes)
 	}
 	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote.", repositoryCount(len(applies))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Rewrite author and committer identity in %s?", repositoryCount(len(applies))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, len(applies), failed)
-		return failureCode(failed)
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Rewrite author and committer identity in %s?", repositoryCount(len(applies))), nothingChanged, changes) {
+		return finishReport(a, "rewritten", "unchanged")
 	}
 	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Rewriting authors", len(applies)), func(apply authorApply) (string, string) {
 		return apply.repo.display, apply.repo.display
@@ -154,27 +141,12 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	rewritten := 0
-	for _, result := range results {
-		r := result.apply.repo
-		if result.err == nil {
-			if result.restoreErr != nil {
-				renderErrorBlock(a, r.display+": author rewrite completed, but origin could not be restored", result.restoreErr.Error())
-				failed++
-				continue
-			}
-			renderChanged(a, r.display, "rewrote "+countOf(len(result.apply.hashes), "commit", "commits"))
-			rewritten++
-			continue
+	for i, result := range results {
+		if !reportRewriteFailure(a, changes[i].repo, "could not update git author and committer information", result.output, result.err, result.restoreErr) {
+			reportChanged(a, changes[i], "rewrote "+countOf(changes[i].commits, "commit", "commits"))
 		}
-		renderErrorBlock(a, r.display+": could not update git author and committer information", outputOrError(result.output, result.err))
-		if result.restoreErr != nil {
-			renderErrorBlock(a, r.display+": author rewrite failed, and origin could not be restored", result.restoreErr.Error())
-		}
-		failed++
 	}
-	summary(rewritten, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "rewritten", "unchanged")
 }
 
 func commitCallbackFilterArgs(branches []dateBranchRef, callback string) []string {

@@ -28,9 +28,6 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	if len(repos) == 0 {
 		return code
 	}
-	summary := func(reset, upToDate, skipped, failed int) {
-		renderSummary(a, changedCount(a, "reset", reset), unchangedCount(a, "up to date", upToDate), skippedCount(a, skipped), failedCount(a, failed))
-	}
 	scans := parallelRemoteProgress(a.ctx, repos, newProgress(a, "Preparing resets", len(repos)), func(r repo) resetScan {
 		return scanReset(a, r)
 	})
@@ -38,24 +35,20 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 	applies := []resetScan{}
-	upToDate, skipped, failed := 0, 0, 0
 	for _, scan := range scans {
 		switch {
 		case scan.failure != "":
-			renderErrorBlock(a, scan.repo.display+": "+scan.failure, scan.detail)
-			failed++
+			reportFailed(a, scan.repo, scan.failure, scan.detail)
 		case scan.skipReason != "":
-			renderStatusLine(a, a.stdout, statusSkip, scan.repo.display, scan.skipReason)
-			skipped++
+			reportSkipped(a, scan.repo, scan.skipReason)
 		case scan.ahead == "0" && scan.behind == "0":
-			upToDate++
+			reportUnchanged(a, 1)
 		default:
 			applies = append(applies, scan)
 		}
 	}
 	if len(applies) == 0 {
-		summary(0, upToDate, skipped, failed)
-		return failureCode(failed)
+		return finishReport(a, "reset", "up to date")
 	}
 	tableRows := make([][]string, 0, len(applies))
 	for _, apply := range applies {
@@ -68,14 +61,15 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	renderTable(a, []tableColumn{{header: "Repository"}, {header: "Branch"}, {header: "Ahead"}, {header: "Behind"}, {header: "Dirty"}}, tableRows)
 	fmt.Fprintln(a.stdout)
 	renderWarning(a, fmt.Sprintf("This will hard reset %s and discard local commits or working tree changes.", repositoryCount(len(applies))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with reset for %s?", repositoryCount(len(applies))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, upToDate, skipped+len(applies), failed)
-		return failureCode(failed)
+	changes := changesOf(applies, func(scan resetScan) repoChange {
+		detail := fmt.Sprintf("reset %s to origin/%s, %s ahead and %s behind", scan.branch, scan.branch, scan.ahead, scan.behind)
+		if scan.dirty {
+			detail += ", discarding uncommitted changes"
+		}
+		return repoChange{repo: scan.repo, detail: detail}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Proceed with reset for %s?", repositoryCount(len(applies))), nothingChanged, changes) {
+		return finishReport(a, "reset", "up to date")
 	}
 	type resetResult struct {
 		scan resetScan
@@ -91,19 +85,15 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	reset := 0
 	for _, result := range results {
-		name, branch := result.scan.repo.display, result.scan.branch
+		r, branch := result.scan.repo, result.scan.branch
 		if result.err != nil {
-			renderErrorBlock(a, name+": reset failed", outputOrError(result.out, result.err))
-			failed++
+			reportFailed(a, r, "reset failed", outputOrError(result.out, result.err))
 			continue
 		}
-		renderChanged(a, name, fmt.Sprintf("reset %s to origin/%s", branch, branch))
-		reset++
+		reportChanged(a, repoChange{repo: r}, fmt.Sprintf("reset %s to origin/%s", branch, branch))
 	}
-	summary(reset, upToDate, skipped, failed)
-	return failureCode(failed)
+	return finishReport(a, "reset", "up to date")
 }
 
 type resetScan struct {

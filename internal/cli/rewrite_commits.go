@@ -68,7 +68,7 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 	if !ok {
 		return 1
 	}
-	if !preflightAI(a, settings, time.Duration(opts.ai.timeout)*time.Second) {
+	if !opts.confirmation.dryRun && !preflightAI(a, settings, time.Duration(opts.ai.timeout)*time.Second) {
 		return 1
 	}
 
@@ -93,7 +93,7 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 	}
 	workDir, err := os.MkdirTemp("", "git-wrangler-ai-*")
 	if err != nil {
-		a.plainErrorf("%s", err.Error())
+		a.plainFailf(codeFailed, "%s", err.Error())
 		return 1
 	}
 	defer os.RemoveAll(workDir)
@@ -104,7 +104,7 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 		scanProgress.done()
 		apiProgress.done()
 	}
-	plan, err := ai.Generate(a.ctx, aiRepos, ai.Config{
+	config := ai.Config{
 		BaseURL:          settings.Config.AI.BaseURL,
 		Model:            settings.Config.AI.Model,
 		APIKey:           settings.APIKey,
@@ -136,54 +136,77 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 				}
 			}
 		},
-	}, progressClosingWriter{writer: a.stderr, close: closeProgress}, func(question string) bool {
-		if opts.confirmation.yes {
-			return true
-		}
-		return confirm(a, question) == confirmationAccepted
-	})
+	}
+	stderr := progressClosingWriter{writer: a.stderr, close: closeProgress}
+	selection, err := ai.Select(a.ctx, aiRepos, config, stderr)
 	closeProgress()
-	if a.promptFailed {
+	if err != nil {
+		a.plainFailf(codeFailed, "%s", err.Error())
 		return 1
 	}
-	if errors.Is(err, ai.ErrCancelled) {
-		renderStatusLine(a, a.stdout, statusSkip, "stopped before sending any data", "")
-		renderMessageRewriteSummary(a, 0, 0, len(repos)-len(aiRepos), len(aiRepos), 0)
-		return 0
+	selected := selection.Repositories()
+	reportUnchanged(a, len(repos)-len(selected))
+	if len(selected) == 0 {
+		if opts.skipConventional {
+			fmt.Fprintln(a.stdout, "No commits require AI rewriting. Existing Conventional Commit messages were skipped.")
+		} else {
+			fmt.Fprintln(a.stdout, "No commits with usable file context were found for AI rewriting.")
+		}
+		return finishMessageRewrite(a)
 	}
+	selection.WriteNotice(config, a.stderr)
+	toSend := changesOf(selected, func(r ai.SelectedRepository) repoChange {
+		return repoChange{
+			repo:    repo{dir: r.Dir, gitDir: r.GitDir, display: r.Name},
+			detail:  "generate " + countOf(r.Commits, "commit message", "commit messages"),
+			commits: r.Commits,
+		}
+	})
+	if !confirmChanges(a, opts.confirmation, "Send this data to the configured API endpoint?", "stopped before sending any data", toSend) {
+		return finishMessageRewrite(a)
+	}
+	plan, err := ai.Generate(a.ctx, selection, config, stderr)
+	closeProgress()
 	if errors.Is(err, ai.ErrAPICancelled) {
 		renderStatusLine(a, a.stdout, statusSkip, "stopped while sending API requests", "no history was changed")
+		a.report.stop(codeCancelled, "stopped while sending API requests; no history was changed")
 		return 1
 	}
 	if err != nil {
-		a.plainErrorf("%s", err.Error())
+		a.plainFailf(codeFailed, "%s", err.Error())
 		return 1
 	}
 	fmt.Fprint(a.stdout, plan.Summary)
-	unchanged := len(repos) - len(plan.Repos)
+	reportUnchanged(a, len(selected)-len(plan.Repos))
 	if plan.GeneratedCount == 0 {
-		renderMessageRewriteSummary(a, 0, 0, unchanged, 0, 0)
-		return 0
+		return finishMessageRewrite(a)
 	}
-	if !opts.confirmation.yes {
-		targets := make([]targetRow, 0, len(plan.Repos))
-		for _, repoPlan := range plan.Repos {
-			targets = append(targets, targetRow{name: repoPlan.Name, commits: repoPlan.ChangedCount})
+	return applyMessagePlan(a, opts.confirmation, plan, filterCmd, "nothing was changed, and the generated messages were discarded")
+}
+
+// applyMessagePlan asks for confirmation and rewrites the planned messages.
+func applyMessagePlan(a *app, confirmation confirmationOptions, plan *ai.Plan, filterCmd []string, declined string) int {
+	changes := changesOf(plan.Repos, func(repoPlan ai.RepoPlan) repoChange {
+		messages := make([]messageChange, 0, len(repoPlan.Changes))
+		for _, change := range repoPlan.Changes {
+			messages = append(messages, messageChange{Commit: change.Hash, From: change.Old, To: change.New})
 		}
+		return repoChange{
+			repo:     repo{dir: repoPlan.Dir, gitDir: repoPlan.GitDir, display: repoPlan.Name},
+			detail:   "rewrite " + countOf(len(messages), "commit message", "commit messages"),
+			commits:  len(messages),
+			messages: messages,
+		}
+	})
+	if confirmation.listsTargets() {
 		fmt.Fprintln(a.stdout)
-		renderTargets(a, targets)
+		renderTargets(a, changes)
 	}
-	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(plan.Repos))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, "Apply these generated commit messages to all listed repositories?")
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
+	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(changes))))
+	if !confirmChanges(a, confirmation, "Apply these commit messages to all listed repositories?", declined, changes) {
+		return finishMessageRewrite(a)
 	}
-	if confirmation == confirmationDeclined {
-		renderStatusLine(a, a.stdout, statusSkip, "declined", "nothing was changed, and the generated messages were discarded")
-		renderMessageRewriteSummary(a, 0, 0, unchanged, len(plan.Repos), 0)
-		return 0
-	}
-	return applyAIPlan(a, plan, filterCmd, unchanged)
+	return applyAIPlan(a, plan, changes, filterCmd)
 }
 
 func rewriteCommitAIRepositories(a *app, repos []repo, selection rewriteSelection) ([]ai.Repository, bool) {
@@ -203,10 +226,10 @@ func rewriteCommitAIRepositories(a *app, repos []repo, selection rewriteSelectio
 	aiRepos := make([]ai.Repository, 0, len(repos))
 	for _, scan := range scans {
 		if scan.err != nil {
-			renderErrorBlock(a, scan.repo.display+": "+scan.errLabel, scan.err.Error())
-			return nil, false
+			reportFailed(a, scan.repo, scan.errLabel, scan.err.Error())
+			continue
 		}
-		if !scan.hasHead || scan.noBranches || scan.noCommits || len(scan.selected) == 0 {
+		if len(scan.selected) == 0 {
 			continue
 		}
 		aiRepos = append(aiRepos, ai.Repository{
@@ -216,66 +239,56 @@ func rewriteCommitAIRepositories(a *app, repos []repo, selection rewriteSelectio
 			SelectedHashes: selectedCommitHashSet(scan.commits, scan.selected),
 		})
 	}
+	if a.report.count(rowFailed) > 0 {
+		a.errorf(codeFailed, "Nothing was sent or changed, because some repositories cannot be rewritten.")
+		return nil, false
+	}
 	return aiRepos, true
 }
 
 type aiApplyResult struct {
-	plan       ai.RepoPlan
 	output     string
 	err        error
 	restoreErr error
 }
 
-func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string, unchanged int) int {
+func applyAIPlan(a *app, plan *ai.Plan, changes []repoChange, filterCmd []string) int {
 	progress := newProgress(a, "Applying AI rewrites", len(plan.Repos))
 	results := parallelItemsWithWorkersProgress(a.ctx, plan.Repos, gitMutationWorkerCount(len(plan.Repos)), progress, func(repoPlan ai.RepoPlan) (string, string) {
 		return repoPlan.Name, repoPlan.Name
 	}, func(repoPlan ai.RepoPlan) aiApplyResult {
 		if err := a.git.RequireNoTrackedChanges(a.ctx, repoPlan.Dir); err != nil {
-			return aiApplyResult{plan: repoPlan, err: err}
+			return aiApplyResult{err: err}
 		}
 		branches, err := localBranchRefs(a, repoPlan.Dir)
 		if err != nil {
-			return aiApplyResult{plan: repoPlan, err: fmt.Errorf("could not list local branches: %w", err)}
+			return aiApplyResult{err: fmt.Errorf("could not list local branches: %w", err)}
 		}
-		if err := captureRewriteBaselineForHashes(a, repo{dir: repoPlan.Dir, gitDir: repoPlan.GitDir, display: repoPlan.Name}, repoPlan.ChangedHashes); err != nil {
-			return aiApplyResult{plan: repoPlan, err: err}
+		hashes := make([]string, 0, len(repoPlan.Changes))
+		for _, change := range repoPlan.Changes {
+			hashes = append(hashes, change.Hash)
+		}
+		if err := captureRewriteBaselineForHashes(a, repo{dir: repoPlan.Dir, gitDir: repoPlan.GitDir, display: repoPlan.Name}, hashes); err != nil {
+			return aiApplyResult{err: err}
 		}
 		out, err, restoreErr := runFilterRepoRestoringOrigin(a, repoPlan.Dir, repoPlan.GitDir, filterCmd, commitCallbackFilterArgs(branches, repoPlan.CallbackFile), nil)
 		if err == nil {
 			if updateErr := updateRewriteBaselineFromFilterRepoMap(repoPlan.GitDir); updateErr != nil {
-				return aiApplyResult{plan: repoPlan, output: out, err: fmt.Errorf("could not update rewrite baseline: %w", updateErr), restoreErr: restoreErr}
+				return aiApplyResult{output: out, err: fmt.Errorf("could not update rewrite baseline: %w", updateErr), restoreErr: restoreErr}
 			}
 		}
-		return aiApplyResult{plan: repoPlan, output: out, err: err, restoreErr: restoreErr}
+		return aiApplyResult{output: out, err: err, restoreErr: restoreErr}
 	})
 	if interrupted(a) {
 		return 1
 	}
 
-	succeededRepos := 0
-	succeededCommits := 0
-	failed := 0
-	for _, result := range results {
-		if result.err == nil {
-			if result.restoreErr != nil {
-				renderErrorBlock(a, result.plan.Name+": commit rewrite completed, but origin could not be restored", result.restoreErr.Error())
-				failed++
-				continue
-			}
-			renderChanged(a, result.plan.Name, "rewrote "+countOf(result.plan.ChangedCount, "commit message", "commit messages"))
-			succeededRepos++
-			succeededCommits += result.plan.ChangedCount
-			continue
+	for i, result := range results {
+		if !reportRewriteFailure(a, changes[i].repo, "could not rewrite commit messages", result.output, result.err, result.restoreErr) {
+			reportChanged(a, changes[i], "rewrote "+countOf(changes[i].commits, "commit message", "commit messages"))
 		}
-		renderErrorBlock(a, result.plan.Name+": could not rewrite commit messages", outputOrError(result.output, result.err))
-		if result.restoreErr != nil {
-			renderErrorBlock(a, result.plan.Name+": commit rewrite failed, and origin could not be restored", result.restoreErr.Error())
-		}
-		failed++
 	}
-	renderMessageRewriteSummary(a, succeededCommits, succeededRepos, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishMessageRewrite(a)
 }
 
 func updateAIRequestProgress(a *app, apiProgress **progress, event ai.ProgressEvent) {

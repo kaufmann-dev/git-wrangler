@@ -19,7 +19,7 @@ Use fake-runner command tests for subprocess orchestration:
 - Exact and repeated `--repo` targeting per command family.
 - Automatic `git fetch --prune origin` orchestration for remote-aware commands.
 - Decline-as-skip confirmations.
-- Non-TTY confirmations failing with guidance to pass `--yes`.
+- Non-TTY confirmations failing with guidance to pass `--yes` or `--dry-run`.
 - No multi-repository command asks one confirmation per repository.
 - `--yes` and `-y` skipping confirmations without filling required values.
 - Exact command exposure for `--guided` and `-y`.
@@ -41,16 +41,19 @@ Do not depend on global machine state unless the test is specifically about depe
 
 ## JSON Assertions
 
+`runJSONForTest` runs a command with `--json` and checks what holds for every document. `TestJSONDryRunConfirmationAndResult` runs each changing command against real Git as a dry run, without a confirmation, and with `--yes`; add a row for every new one. `TestEveryNoninteractiveCommandHasJSON` fails when a command lacks `--json`, or has `--yes` without `--dry-run`.
+
 Each JSON command should have focused coverage that verifies:
 
-- stdout is valid JSON.
+- stdout is one valid JSON document, also for unknown flags.
+- a dry run leaves refs, index, worktree, remote, and baseline as they were, and AI commands send no request.
 - stdout contains no ANSI escape codes or progress text.
 - stderr is empty for normal JSON execution.
 - default auto-fetch success is silent.
 - fetch failures for `status`, `info`, and `review` appear as per-repository errors with empty stderr; review retains available local file sections.
 - review covers shared origin-branch comparisons, detached HEAD, unborn and unpublished branches, rewritten roots, per-file statistics, and index preservation.
 - per-repo failures appear in `repositories[]` and return exit code 1.
-- fatal command errors include `error.message`.
+- fatal command errors include `error.code` and `error.message`.
 - `config show --json` never exposes stored secret values.
 
 ## Concurrency Ordering
@@ -109,13 +112,14 @@ When changing a command, check:
 
 - Does `--repo` use exact targeting if the command supports it?
 - Does a declined confirmation skip successfully before mutation?
-- Does a non-TTY confirmation fail with guidance to pass `--yes`?
+- Does a non-TTY confirmation fail with guidance to pass `--yes` or `--dry-run`?
+- Does `--dry-run` show everything the real run would do, including repositories that would fail?
 - Does a multi-repository command ask at most one confirmation for the whole candidate set?
 - Do `--yes` and `-y` skip only confirmations?
 - If the command supports `--guided`, does it prompt for every command-specific behavior option and exclude meta flags?
 - If the command relies on remote-tracking refs, does it refresh `origin` by default and honor `--no-fetch`?
 - For history rewrites, does fetch failure stop before scan, AI requests, prompts, and mutation?
 - Are stdout and stderr still separated by purpose?
-- Is JSON mode unaffected or explicitly tested if the command supports `--json`?
+- Does `--json` tell everything that the human output tells?
 - Do per-repo failures return nonzero without stopping ordered reporting?
 - Do README, AGENTS, `docs/commands.md`, and `docs/cli-design.md` need updates?

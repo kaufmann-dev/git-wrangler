@@ -2,6 +2,7 @@ package cli
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -92,9 +93,6 @@ type dateRewriteScan struct {
 	repo             repo
 	err              error
 	errLabel         string
-	hasHead          bool
-	noBranches       bool
-	tooFew           bool
 	branches         []dateBranchRef
 	commits          []rewriteDateCommit
 	selected         []int
@@ -295,19 +293,14 @@ func runRewriteDatesRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		return 1
 	}
 
-	summary := func(rewritten, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "rewritten", rewritten), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
-	unchanged, failed := 0, 0
 	candidates := []dateCandidate{}
 	for _, scan := range scans {
 		if scan.err != nil {
-			renderErrorBlock(a, scan.repo.display+": "+scan.errLabel, scan.err.Error())
-			failed++
+			reportFailed(a, scan.repo, scan.errLabel, scan.err.Error())
 			continue
 		}
-		if !scan.hasHead || scan.noBranches || scan.tooFew || len(scan.selected) == 0 {
-			unchanged++
+		if len(scan.selected) == 0 {
+			reportUnchanged(a, 1)
 			continue
 		}
 		candidates = append(candidates, dateCandidate{
@@ -321,26 +314,24 @@ func runRewriteDatesRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		})
 	}
 	if len(candidates) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "rewritten", "unchanged")
 	}
 
 	plan, err := planRewriteDateCandidates(candidates, opts)
 	if err != nil {
-		renderErrorBlock(a, "rewrite-dates: could not plan dates", err.Error())
-		summary(0, unchanged, 0, failed+len(candidates))
-		return 1
+		a.errorBlock("rewrite-dates: could not plan dates", err.Error())
+		for _, candidate := range candidates {
+			a.report.set(repoChange{repo: candidate.repo}, rowFailed, "", "the dates could not be planned")
+		}
+		return finishReport(a, "rewritten", "unchanged")
 	}
 	renderRewriteDatePlan(a, plan, opts)
 	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(plan.candidates))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rewrite for %s?", repositoryCount(len(plan.candidates))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, len(plan.candidates), failed)
-		return failureCode(failed)
+	changes := changesOf(plan.candidates, func(candidate dateCandidate) repoChange {
+		return repoChange{repo: candidate.repo, detail: "rewrite " + countOf(len(candidate.selected), "commit", "commits"), commits: len(candidate.selected)}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Proceed with rewrite for %s?", repositoryCount(len(plan.candidates))), nothingChanged, changes) {
+		return finishReport(a, "rewritten", "unchanged")
 	}
 
 	applies := make([]dateApply, 0, len(plan.candidates))
@@ -356,27 +347,12 @@ func runRewriteDatesRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 	if interrupted(a) {
 		return 1
 	}
-	rewritten := 0
-	for _, result := range results {
-		r := result.apply.candidate.repo
-		if result.err == nil {
-			if result.restoreErr != nil {
-				renderErrorBlock(a, r.display+": date rewrite completed, but origin could not be restored", result.restoreErr.Error())
-				failed++
-				continue
-			}
-			renderChanged(a, r.display, "rewrote "+countOf(len(result.apply.candidate.selected), "commit", "commits"))
-			rewritten++
-			continue
+	for i, result := range results {
+		if !reportRewriteFailure(a, changes[i].repo, "rewrite failed", result.output, result.err, result.restoreErr) {
+			reportChanged(a, changes[i], "rewrote "+countOf(changes[i].commits, "commit", "commits"))
 		}
-		renderErrorBlock(a, r.display+": rewrite failed", outputOrError(result.output, result.err))
-		if result.restoreErr != nil {
-			renderErrorBlock(a, r.display+": date rewrite failed, and origin could not be restored", result.restoreErr.Error())
-		}
-		failed++
 	}
-	summary(rewritten, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "rewritten", "unchanged")
 }
 
 func scanRewriteDatesRepo(a *app, r repo, opts rewriteDatesOptions) dateRewriteScan {
@@ -385,21 +361,21 @@ func scanRewriteDatesRepo(a *app, r repo, opts rewriteDatesOptions) dateRewriteS
 	}
 	branches, err := localBranchRefs(a, r.dir)
 	if err != nil {
-		return dateRewriteScan{repo: r, hasHead: true, err: err, errLabel: "could not list local branches"}
+		return dateRewriteScan{repo: r, err: err, errLabel: "could not list local branches"}
 	}
 	if len(branches) == 0 {
-		return dateRewriteScan{repo: r, hasHead: true, noBranches: true}
+		return dateRewriteScan{repo: r}
 	}
 	baseline, _, err := loadRewriteBaseline(r.gitDir)
 	if err != nil {
-		return dateRewriteScan{repo: r, hasHead: true, err: err, errLabel: "could not read rewrite baseline"}
+		return dateRewriteScan{repo: r, err: err, errLabel: "could not read rewrite baseline"}
 	}
 	commits, err := collectRewriteDateCommits(a, r.dir, branchRefNames(branches))
 	if err != nil {
-		return dateRewriteScan{repo: r, hasHead: true, err: err, errLabel: "could not read commit metadata"}
+		return dateRewriteScan{repo: r, err: err, errLabel: "could not read commit metadata"}
 	}
 	if len(commits) < 2 {
-		return dateRewriteScan{repo: r, hasHead: true, tooFew: true}
+		return dateRewriteScan{repo: r}
 	}
 	applyRewriteBaselineToDateCommits(baseline, commits)
 	selected := []int{}
@@ -413,9 +389,13 @@ func scanRewriteDatesRepo(a *app, r repo, opts rewriteDatesOptions) dateRewriteS
 			selected = append(selected, i)
 		}
 	}
+	if len(selected) > 0 {
+		if err := requireCleanWorktree(a, r.dir); err != nil {
+			return dateRewriteScan{repo: r, err: err, errLabel: cannotRewrite}
+		}
+	}
 	return dateRewriteScan{
 		repo:             r,
-		hasHead:          true,
 		branches:         branches,
 		commits:          commits,
 		selected:         selected,
@@ -493,9 +473,16 @@ func branchRefNames(branches []dateBranchRef) []string {
 	return refs
 }
 
-func rewriteDatesWorkingTreeClean(a *app, dir string) bool {
+func workingTreeClean(a *app, dir string) bool {
 	out, err := a.git.StatusPorcelain(a.ctx, dir)
 	return err == nil && strings.TrimSpace(out) == ""
+}
+
+func requireCleanWorktree(a *app, dir string) error {
+	if !workingTreeClean(a, dir) {
+		return errors.New("working tree must be clean before rewriting dates")
+	}
+	return nil
 }
 
 func collectRewriteDateCommits(a *app, dir string, refs []string) ([]rewriteDateCommit, error) {
@@ -2413,8 +2400,8 @@ func applyDateCallbackCandidate(a *app, filterCmd []string, candidate dateCandid
 	if len(mapping) == 0 {
 		return "", fmt.Errorf("no commit date mapping generated"), nil
 	}
-	if !rewriteDatesWorkingTreeClean(a, candidate.repo.dir) {
-		return "", fmt.Errorf("working tree must be clean before rewriting dates"), nil
+	if err := requireCleanWorktree(a, candidate.repo.dir); err != nil {
+		return "", err, nil
 	}
 	baselineHashes := make([]string, 0, len(candidate.selected))
 	for _, commitIndex := range candidate.selected {

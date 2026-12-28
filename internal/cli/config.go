@@ -100,11 +100,7 @@ func runConfigShow(a *app, opts configShowOptions) int {
 	cfg, err := config.Load()
 	if err != nil {
 		if opts.json.enabled {
-			return writeJSONStatus(a, map[string]any{
-				"ok":      false,
-				"summary": map[string]any{},
-				"error":   jsonError{Message: err.Error()},
-			})
+			return failJSON(a, codeFailed, err.Error(), map[string]int{})
 		}
 		a.plainErrorf("%s", err.Error())
 		return 1

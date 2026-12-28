@@ -72,10 +72,6 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 		out  string
 		err  error
 	}
-	summary := func(renamed, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "renamed", renamed), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
-	unchanged, skipped, failed := 0, 0, 0
 	candidates := []renameBranchScan{}
 	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Checking branches", len(repos)), func(r repo) renameBranchScan {
 		if _, err := os.Stat(r.dir); err != nil {
@@ -98,29 +94,22 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 	for _, result := range scans {
 		switch {
 		case result.failed && !result.accessible:
-			renderErrorBlock(a, result.repo.display+": directory is inaccessible", result.err.Error())
-			failed++
+			reportFailed(a, result.repo, "directory is inaccessible", result.err.Error())
 		case result.failed && !result.validRepo:
-			renderErrorBlock(a, result.repo.display+": not a valid git repository", outputOrError(result.out, result.err))
-			failed++
-		case result.failed:
-			renderErrorBlock(a, result.repo.display+": failed to rename branch", outputOrError(result.out, result.err))
-			failed++
+			reportFailed(a, result.repo, "not a valid git repository", outputOrError(result.out, result.err))
 		case result.candidate:
 			candidates = append(candidates, result)
 		case result.unchanged:
-			unchanged++
+			reportUnchanged(a, 1)
 		default:
-			renderStatusLine(a, a.stdout, statusSkip, result.repo.display, fmt.Sprintf("new branch '%s' already exists", opts.newBranch))
-			skipped++
+			reportSkipped(a, result.repo, fmt.Sprintf("new branch '%s' already exists", opts.newBranch))
 		}
 	}
-	if unchanged == len(repos) {
-		renderStatusLine(a, a.stdout, statusSkip, fmt.Sprintf("no repository has a branch '%s'", opts.oldBranch), "")
+	if a.report.unchanged == len(repos) {
+		reportNothing(a, fmt.Sprintf("no repository has a branch '%s'", opts.oldBranch))
 	}
 	if len(candidates) == 0 {
-		summary(0, unchanged, skipped, failed)
-		return failureCode(failed)
+		return finishReport(a, "renamed", "unchanged")
 	}
 	tableRows := make([][]string, 0, len(candidates))
 	for _, candidate := range candidates {
@@ -129,14 +118,11 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 	renderTable(a, []tableColumn{{header: "Repository", max: 30}, {header: "Old branch"}, {header: "New branch"}}, tableRows)
 	fmt.Fprintln(a.stdout)
 	renderWarning(a, fmt.Sprintf("This operation will rename local branches in %s.", repositoryCount(len(candidates))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Rename branches in %s?", repositoryCount(len(candidates))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, skipped+len(candidates), failed)
-		return failureCode(failed)
+	changes := changesOf(candidates, func(scan renameBranchScan) repoChange {
+		return repoChange{repo: scan.repo, detail: fmt.Sprintf("rename %s to %s", opts.oldBranch, opts.newBranch)}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Rename branches in %s?", repositoryCount(len(candidates))), nothingChanged, changes) {
+		return finishReport(a, "renamed", "unchanged")
 	}
 	results := parallelItemsWithWorkersProgress(a.ctx, candidates, gitMutationWorkerCount(len(candidates)), newProgress(a, "Renaming branches", len(candidates)), func(scan renameBranchScan) (string, string) {
 		return scan.repo.display, scan.repo.display
@@ -147,18 +133,14 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	renamed := 0
 	for _, result := range results {
-		if result.err == nil {
-			renderChanged(a, result.scan.repo.display, fmt.Sprintf("renamed %s to %s", opts.oldBranch, opts.newBranch))
-			renamed++
+		if result.err != nil {
+			reportFailed(a, result.scan.repo, "failed to rename branch", outputOrError(result.out, result.err))
 			continue
 		}
-		renderErrorBlock(a, result.scan.repo.display+": failed to rename branch", outputOrError(result.out, result.err))
-		failed++
+		reportChanged(a, repoChange{repo: result.scan.repo}, fmt.Sprintf("renamed %s to %s", opts.oldBranch, opts.newBranch))
 	}
-	summary(renamed, unchanged, skipped, failed)
-	return failureCode(failed)
+	return finishReport(a, "renamed", "unchanged")
 }
 
 func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
@@ -172,21 +154,21 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 	ghEnv, authSource, ok, err := githubAuthEnv(a)
 	if err != nil {
 		if errors.Is(err, errGitHubCredentialStorageUnavailable) {
-			a.error("Secure credential storage is unavailable. Set GIT_WRANGLER_GITHUB_TOKEN.")
+			a.errorf(codeMissingCredentials, "Secure credential storage is unavailable. Set GIT_WRANGLER_GITHUB_TOKEN.")
 		} else {
-			a.error(err.Error())
+			a.errorf(codeFailed, "%s", err.Error())
 		}
 		return 1
 	}
 	if !ok {
-		a.error("Git Wrangler GitHub auth is required for rename-repo. Run 'git-wrangler init' or 'git-wrangler config set github.auth'.")
+		a.errorf(codeMissingCredentials, "Git Wrangler GitHub auth is required for rename-repo. Run 'git-wrangler init' or 'git-wrangler config set github.auth'.")
 		return 1
 	}
 	progress := newActivity(a, "Checking GitHub authentication")
 	err = a.gh.ValidateAuth(a.ctx, ghEnv)
 	progress.done()
 	if err != nil {
-		a.plainErrorf("GitHub authentication failed: %s", err.Error())
+		a.plainFailf(codeMissingCredentials, "GitHub authentication failed: %s", err.Error())
 		return 1
 	}
 	renderStatusLine(a, a.stdout, statusInfo, "GitHub auth", string(authSource))
@@ -194,21 +176,18 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 	if len(repos) == 0 {
 		return code
 	}
-	status := 0
 	renamed := 0
 	descriptionUpdated := 0
-	skipped := 0
-	failed := 0
 	for i, r := range repos {
 		progress := newActivity(a, "Looking up "+r.display+" on GitHub")
 		oldName, err := a.gh.StdoutEnv(a.ctx, r.dir, ghEnv, "repo", "view", "--json", "name", "-q", ".name")
 		progress.done()
 		if err != nil {
-			renderStatusLine(a, a.stdout, statusSkip, r.display, "no remote or not a GitHub repository")
-			skipped++
+			reportSkipped(a, r, "no remote or not a GitHub repository")
 			continue
 		}
 		oldName = strings.TrimSpace(oldName)
+		change := repoChange{repo: repo{dir: r.dir, gitDir: r.gitDir, display: oldName}}
 		if i > 0 {
 			fmt.Fprintln(a.stdout)
 		}
@@ -218,7 +197,7 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 			return 1
 		}
 		if err != nil {
-			a.plainErrorf("could not read new repository name: %s", err.Error())
+			a.plainFailf(codeFailed, "could not read new repository name: %s", err.Error())
 			return 1
 		}
 		newDesc := ""
@@ -235,34 +214,29 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 				return 1
 			}
 			if err != nil {
-				a.plainErrorf("could not read new repository description: %s", err.Error())
+				a.plainFailf(codeFailed, "could not read new repository description: %s", err.Error())
 				return 1
 			}
 		}
 		if opts.editDescription && newDesc != "" {
 			if out, err := a.gh.CaptureEnv(a.ctx, r.dir, ghEnv, "repo", "edit", "--description", newDesc); err == nil {
-				renderStatusLine(a, a.stdout, statusOK, oldName, "description updated")
+				reportChanged(a, change, "description updated")
 				descriptionUpdated++
 			} else {
-				renderErrorBlock(a, oldName+": failed to update description", out)
-				status = 1
-				failed++
+				reportFailed(a, change.repo, "failed to update description", out)
 			}
 		}
 		if newName != "" {
 			if out, err := a.gh.CaptureEnv(a.ctx, r.dir, ghEnv, "repo", "rename", newName, "--yes"); err == nil {
-				renderStatusLine(a, a.stdout, statusOK, oldName, "renamed to "+newName)
+				reportChanged(a, change, "renamed to "+newName)
 				renamed++
 			} else {
-				renderErrorBlock(a, oldName+": failed to rename", out)
-				status = 1
-				failed++
+				reportFailed(a, change.repo, "failed to rename", out)
 			}
 		}
 		if newName == "" && (!opts.editDescription || newDesc == "") {
-			skipped++
+			a.report.set(change, rowSkipped, "", "")
 		}
 	}
-	renderSummary(a, changedCount(a, "renamed", renamed), changedCount(a, "description updated", descriptionUpdated), skippedCount(a, skipped), failedCount(a, failed))
-	return status
+	return finishReportCounts(a, "", changedCount(a, "renamed", renamed), changedCount(a, "description updated", descriptionUpdated))
 }

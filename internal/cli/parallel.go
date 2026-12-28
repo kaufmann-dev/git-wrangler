@@ -136,5 +136,6 @@ func renderCancellation(a *app) {
 	}
 	a.cancelOnce.Do(func() {
 		renderStatusLine(a, a.stdout, statusSkip, "stopped", "operation cancelled")
+		a.report.stop(codeCancelled, "operation cancelled")
 	})
 }

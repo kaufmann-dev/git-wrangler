@@ -31,7 +31,7 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 	opts := removeSecretsOptionsFromCommand(cmd)
 	patterns, err := configpkg.LoadRemoveSecretsPaths()
 	if err != nil {
-		a.plainErrorf("%s", err.Error())
+		a.plainFailf(codeFailed, "%s", err.Error())
 		return 1
 	}
 	if !requireGit(a, "remove-secrets") {
@@ -51,20 +51,25 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 	type secretScan struct {
 		repo            repo
 		err             error
-		invalidRepo     bool
+		problem         string
 		matchedPatterns []string
 		matchedFiles    []string
 	}
 	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Scanning history for secrets", len(repos)), func(r repo) secretScan {
 		if _, err := a.git.Capture(a.ctx, r.dir, nil, "rev-parse", "--is-inside-work-tree"); err != nil {
-			return secretScan{repo: r, err: err, invalidRepo: true}
+			return secretScan{repo: r, err: err, problem: "not a valid or accessible git repository"}
 		}
 		args := append([]string{"log", "--all", "-m", "--format=", "--name-only", "-z", "--"}, patterns...)
 		files, err := a.git.Stdout(a.ctx, r.dir, nil, args...)
 		if err != nil {
-			return secretScan{repo: r, err: err}
+			return secretScan{repo: r, err: err, problem: "could not scan history"}
 		}
 		matchedFiles := sortedUnique(strings.Split(files, "\x00"))
+		if len(matchedFiles) > 0 {
+			if err := a.git.RequireNoTrackedChanges(a.ctx, r.dir); err != nil {
+				return secretScan{repo: r, err: err, problem: cannotRewrite}
+			}
+		}
 		return secretScan{
 			repo:            r,
 			matchedFiles:    matchedFiles,
@@ -73,9 +78,6 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 	})
 	if interrupted(a) {
 		return 1
-	}
-	summary := func(rewritten, clean, skipped, failed int) {
-		renderSummary(a, changedCount(a, "rewritten", rewritten), unchangedCount(a, "clean", clean), skippedCount(a, skipped), failedCount(a, failed))
 	}
 	type secretApply struct {
 		repo         repo
@@ -88,23 +90,16 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 		restoreErr error
 	}
 	applies := []secretApply{}
-	clean, failed := 0, 0
 	for _, scan := range scans {
 		r := scan.repo
-		if scan.invalidRepo {
-			renderErrorBlock(a, r.display+": not a valid or accessible git repository", scan.err.Error())
-			failed++
-			continue
-		}
 		if scan.err != nil {
-			renderErrorBlock(a, r.display+": could not scan history", scan.err.Error())
-			failed++
+			reportFailed(a, r, scan.problem, scan.err.Error())
 			continue
 		}
 		matchedPatterns := scan.matchedPatterns
 		matchedFiles := scan.matchedFiles
 		if len(matchedFiles) == 0 {
-			clean++
+			reportUnchanged(a, 1)
 			continue
 		}
 		renderRepoHeader(a, r.display)
@@ -116,18 +111,14 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 		applies = append(applies, secretApply{repo: r, matchedFiles: matchedFiles})
 	}
 	if len(applies) == 0 {
-		summary(0, clean, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "rewritten", "clean")
 	}
 	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote.", repositoryCount(len(applies))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Purge these files from history in %s?", repositoryCount(len(applies))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, clean, len(applies), failed)
-		return failureCode(failed)
+	changes := changesOf(applies, func(apply secretApply) repoChange {
+		return repoChange{repo: apply.repo, detail: "remove " + countOf(len(apply.matchedFiles), "file", "files") + " from history", files: apply.matchedFiles}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Purge these files from history in %s?", repositoryCount(len(applies))), nothingChanged, changes) {
+		return finishReport(a, "rewritten", "clean")
 	}
 	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Removing secrets", len(applies)), func(apply secretApply) (string, string) {
 		return apply.repo.display, apply.repo.display
@@ -149,34 +140,21 @@ func runRemoveSecrets(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	rewritten := 0
 	withOrigin := 0
-	for _, result := range results {
+	for i, result := range results {
 		r := result.apply.repo
-		if result.err == nil {
-			if result.restoreErr != nil {
-				renderErrorBlock(a, r.display+": secret removal completed, but origin could not be restored", result.restoreErr.Error())
-				failed++
-				continue
-			}
-			renderChanged(a, r.display, "removed "+countOf(len(result.apply.matchedFiles), "file", "files")+" from history")
-			rewritten++
-			if originURL(a, r.dir) != "" {
-				withOrigin++
-			}
+		if reportRewriteFailure(a, r, "rewrite failed", result.output, result.err, result.restoreErr) {
 			continue
 		}
-		renderErrorBlock(a, r.display+": rewrite failed", outputOrError(result.output, result.err))
-		if result.restoreErr != nil {
-			renderErrorBlock(a, r.display+": rewrite failed, and origin could not be restored", result.restoreErr.Error())
+		reportChanged(a, changes[i], "removed "+countOf(len(result.apply.matchedFiles), "file", "files")+" from history")
+		if originURL(a, r.dir) != "" {
+			withOrigin++
 		}
-		failed++
 	}
 	if withOrigin > 0 {
 		renderWarning(a, "The removed files stay on origin until every affected branch and tag is force-pushed. Run git-wrangler fetch, then git-wrangler push --force, which pushes only the checked-out branch.")
 	}
-	summary(rewritten, clean, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "rewritten", "clean")
 }
 
 func matchedSecretPatterns(patterns, files []string) []string {

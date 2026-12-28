@@ -20,15 +20,12 @@ type rewriteSelection struct {
 }
 
 type rewriteSelectionScan struct {
-	repo       repo
-	err        error
-	errLabel   string
-	hasHead    bool
-	noBranches bool
-	noCommits  bool
-	branches   []dateBranchRef
-	commits    []rewriteDateCommit
-	selected   []int
+	repo     repo
+	err      error
+	errLabel string
+	branches []dateBranchRef
+	commits  []rewriteDateCommit
+	selected []int
 }
 
 func parseRewriteSelection(afterDate, beforeDate string, authors []string) (rewriteSelection, error) {
@@ -141,23 +138,23 @@ func scanRewriteSelection(a *app, r repo, selection rewriteSelection) rewriteSel
 	}
 	branches, err := localBranchRefs(a, r.dir)
 	if err != nil {
-		return rewriteSelectionScan{repo: r, hasHead: true, err: err, errLabel: "could not list local branches"}
+		return rewriteSelectionScan{repo: r, err: err, errLabel: "could not list local branches"}
 	}
 	if len(branches) == 0 {
-		return rewriteSelectionScan{repo: r, hasHead: true, noBranches: true}
+		return rewriteSelectionScan{repo: r}
 	}
 	commits, err := collectRewriteDateCommits(a, r.dir, branchRefNames(branches))
 	if err != nil {
-		return rewriteSelectionScan{repo: r, hasHead: true, err: err, errLabel: "could not read commit metadata"}
+		return rewriteSelectionScan{repo: r, err: err, errLabel: "could not read commit metadata"}
 	}
 	if len(commits) == 0 {
-		return rewriteSelectionScan{repo: r, hasHead: true, noCommits: true}
+		return rewriteSelectionScan{repo: r}
 	}
-	return rewriteSelectionScan{
-		repo:     r,
-		hasHead:  true,
-		branches: branches,
-		commits:  commits,
-		selected: selectedCommitIndexes(commits, selection),
+	selected := selectedCommitIndexes(commits, selection)
+	if len(selected) > 0 {
+		if err := a.git.RequireNoTrackedChanges(a.ctx, r.dir); err != nil {
+			return rewriteSelectionScan{repo: r, err: err, errLabel: cannotRewrite}
+		}
 	}
+	return rewriteSelectionScan{repo: r, branches: branches, commits: commits, selected: selected}
 }

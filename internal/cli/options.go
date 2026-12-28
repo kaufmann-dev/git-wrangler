@@ -20,7 +20,14 @@ type fetchOptions struct {
 }
 
 type confirmationOptions struct {
-	yes bool
+	yes    bool
+	dryRun bool
+}
+
+// listsTargets reports whether to name the repositories first: the user is
+// asked about them, or only wants to see them.
+func (opts confirmationOptions) listsTargets() bool {
+	return !opts.yes || opts.dryRun
 }
 
 type aiRequestOptions struct {
@@ -94,7 +101,7 @@ func fetchOptionsFromCommand(cmd *cobra.Command) fetchOptions {
 }
 
 func confirmationOptionsFromCommand(cmd *cobra.Command) confirmationOptions {
-	return confirmationOptions{yes: boolFlagValue(cmd, "yes")}
+	return confirmationOptions{yes: boolFlagValue(cmd, "yes"), dryRun: boolFlagValue(cmd, "dry-run")}
 }
 
 func aiRequestOptionsFromCommand(cmd *cobra.Command) aiRequestOptions {

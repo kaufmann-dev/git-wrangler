@@ -131,10 +131,10 @@ func TestApplyAIPlanRunsFilterRepoInParallelWithOrderedOutput(t *testing.T) {
 	var stdout bytes.Buffer
 	a := newApp(context.Background(), runner, strings.NewReader(""), &stdout, io.Discard)
 
-	status := applyAIPlan(a, &ai.Plan{Repos: []ai.RepoPlan{
-		{Dir: "repo-a", Name: "repo-a", CallbackFile: "callback-a.py", ChangedCount: 1},
-		{Dir: "repo-b", Name: "repo-b", CallbackFile: "callback-b.py", ChangedCount: 2},
-	}}, []string{"git-filter-repo"}, 0)
+	status := applyMessagePlan(a, confirmationOptions{yes: true}, &ai.Plan{Repos: []ai.RepoPlan{
+		{Dir: "repo-a", Name: "repo-a", CallbackFile: "callback-a.py", Changes: make([]ai.MessageChange, 1)},
+		{Dir: "repo-b", Name: "repo-b", CallbackFile: "callback-b.py", Changes: make([]ai.MessageChange, 2)},
+	}}, []string{"git-filter-repo"}, "")
 	if status != 0 {
 		t.Fatalf("status = %d, want 0", status)
 	}
@@ -166,14 +166,13 @@ func TestApplyAIPlanReportsUnderlyingErrorWhenOutputIsEmpty(t *testing.T) {
 	gitDir := filepath.Join(t.TempDir(), ".git")
 	a := newApp(context.Background(), runner, strings.NewReader(""), &stdout, &stderr)
 
-	status := applyAIPlan(a, &ai.Plan{Repos: []ai.RepoPlan{{
-		Dir:           "repo",
-		Name:          "repo",
-		GitDir:        gitDir,
-		CallbackFile:  "callback.py",
-		ChangedCount:  1,
-		ChangedHashes: []string{"abcdef1234567890"},
-	}}}, []string{"git-filter-repo"}, 0)
+	status := applyMessagePlan(a, confirmationOptions{yes: true}, &ai.Plan{Repos: []ai.RepoPlan{{
+		Dir:          "repo",
+		Name:         "repo",
+		GitDir:       gitDir,
+		CallbackFile: "callback.py",
+		Changes:      []ai.MessageChange{{Hash: "abcdef1234567890"}},
+	}}}, []string{"git-filter-repo"}, "")
 	if status == 0 {
 		t.Fatal("expected apply failure")
 	}

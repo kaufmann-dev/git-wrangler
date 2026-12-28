@@ -66,8 +66,12 @@ func fetchControlFlags() flags {
 	return flags{noFetchFlag()}
 }
 
+func dryRunFlag() flagSpec {
+	return boolFlag("dry-run", "Show what would change without changing anything.")
+}
+
 func confirmationFlags() flags {
-	return flags{yesFlagSpec()}
+	return flags{yesFlagSpec(), dryRunFlag()}
 }
 
 func aiRequestFlags() flags {

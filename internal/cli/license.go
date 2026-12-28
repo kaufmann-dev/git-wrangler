@@ -80,57 +80,56 @@ func runLicense(a *app, cmd *cobra.Command, args []string) int {
 	}
 	content, err := renderLicense(opts.template, opts.year, opts.holder)
 	if err != nil {
-		a.error(err.Error())
+		a.errorf(codeFailed, "%s", err.Error())
 		return 1
 	}
-	existing := []repo{}
+	writes, overwrites := []repoChange{}, []repoChange{}
 	for _, r := range repos {
-		if fileExists(filepath.Join(r.dir, "LICENSE")) {
-			existing = append(existing, r)
+		switch {
+		case !fileExists(filepath.Join(r.dir, "LICENSE")):
+			writes = append(writes, repoChange{repo: r, detail: "create LICENSE"})
+		case opts.overwrite:
+			overwrites = append(overwrites, repoChange{repo: r, detail: "replace LICENSE"})
+		default:
+			reportSkipped(a, r, "LICENSE already exists; use --overwrite to replace it")
 		}
 	}
-	overwriteConfirmed := true
-	if opts.overwrite && len(existing) > 0 {
-		if !opts.confirmation.yes {
-			renderTargets(a, repositoryTargets(existing))
+	created, replaced := 0, 0
+	finish := func() int {
+		return finishReportCounts(a, "", changedCount(a, "created", created), changedCount(a, "overwritten", replaced))
+	}
+	if opts.confirmation.dryRun {
+		for _, change := range append(writes, overwrites...) {
+			change.detail = "would " + change.detail
+			reportPlanned(a, change)
 		}
-		confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Overwrite existing LICENSE files in %s?", repositoryCount(len(existing))))
-		if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-			return 1
+		renderDryRun(a, nothingChanged)
+		return finish()
+	}
+	if len(overwrites) > 0 {
+		if opts.confirmation.listsTargets() {
+			renderTargets(a, overwrites)
 		}
-		overwriteConfirmed = confirmation == confirmationAccepted
-		if !overwriteConfirmed {
-			renderStatusLine(a, a.stdout, statusSkip, "declined", "existing LICENSE files were kept")
+		if confirmChanges(a, opts.confirmation, fmt.Sprintf("Overwrite existing LICENSE files in %s?", repositoryCount(len(overwrites))), "existing LICENSE files were kept", overwrites) {
+			writes = append(writes, overwrites...)
+		} else if a.promptFailed || a.ctx.Err() != nil {
+			return finish()
 		}
 	}
-	created, overwritten, skipped, failed := 0, 0, 0, 0
-	for _, r := range repos {
-		path := filepath.Join(r.dir, "LICENSE")
-		existed := fileExists(path)
-		if existed && !opts.overwrite {
-			renderStatusLine(a, a.stdout, statusSkip, r.display, "LICENSE already exists; use --overwrite to replace it")
-			skipped++
+	for _, change := range writes {
+		if err := os.WriteFile(filepath.Join(change.repo.dir, "LICENSE"), []byte(content), 0o644); err != nil {
+			reportFailed(a, change.repo, "could not write LICENSE", err.Error())
 			continue
 		}
-		if existed && !overwriteConfirmed {
-			skipped++
-			continue
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			renderErrorBlock(a, r.display+": could not write LICENSE", err.Error())
-			failed++
-			continue
-		}
-		if existed {
-			renderChanged(a, r.display, "replaced LICENSE")
-			overwritten++
-		} else {
-			renderChanged(a, r.display, "created LICENSE")
+		if change.detail == "create LICENSE" {
+			reportChanged(a, change, "created LICENSE")
 			created++
+		} else {
+			reportChanged(a, change, "replaced LICENSE")
+			replaced++
 		}
 	}
-	renderSummary(a, changedCount(a, "created", created), changedCount(a, "overwritten", overwritten), skippedCount(a, skipped), failedCount(a, failed))
-	return failureCode(failed)
+	return finish()
 }
 
 func licenseRemoveOptionsFromCommand(cmd *cobra.Command) licenseRemoveOptions {
@@ -150,66 +149,49 @@ func runLicenseRemove(a *app, cmd *cobra.Command, args []string) int {
 		return code
 	}
 
-	summary := func(removed, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "removed", removed), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
 	candidates := make([]repo, 0, len(repos))
-	unchanged, failed := 0, 0
 	for _, r := range repos {
 		path := filepath.Join(r.dir, "LICENSE")
 		info, err := os.Lstat(path)
 		switch {
 		case os.IsNotExist(err):
-			unchanged++
+			reportUnchanged(a, 1)
 		case err != nil:
-			renderErrorBlock(a, r.display+": could not inspect LICENSE", err.Error())
-			failed++
+			reportFailed(a, r, "could not inspect LICENSE", err.Error())
 		case info.IsDir():
-			renderErrorBlock(a, r.display+": could not remove LICENSE", "LICENSE is a directory, not a file")
-			failed++
+			reportFailed(a, r, "could not remove LICENSE", "LICENSE is a directory, not a file")
 		case !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0:
-			renderErrorBlock(a, r.display+": could not remove LICENSE", "LICENSE is not a regular file or symbolic link")
-			failed++
+			reportFailed(a, r, "could not remove LICENSE", "LICENSE is not a regular file or symbolic link")
 		default:
 			candidates = append(candidates, r)
 		}
 	}
 
 	if len(candidates) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "removed", "unchanged")
 	}
 
-	if !opts.confirmation.yes {
-		renderTargets(a, repositoryTargets(candidates))
+	changes := changesOf(candidates, func(r repo) repoChange { return repoChange{repo: r, detail: "remove LICENSE"} })
+	if opts.confirmation.listsTargets() {
+		renderTargets(a, changes)
 	}
 	renderWarning(a, fmt.Sprintf("This operation will permanently remove LICENSE files from %s.", repositoryCount(len(candidates))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Remove LICENSE files from %s?", repositoryCount(len(candidates))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, len(candidates), failed)
-		return failureCode(failed)
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Remove LICENSE files from %s?", repositoryCount(len(candidates))), nothingChanged, changes) {
+		return finishReport(a, "removed", "unchanged")
 	}
 
-	removed := 0
-	for _, r := range candidates {
-		err := os.Remove(filepath.Join(r.dir, "LICENSE"))
+	for _, change := range changes {
+		err := os.Remove(filepath.Join(change.repo.dir, "LICENSE"))
 		switch {
 		case os.IsNotExist(err):
-			unchanged++
+			reportUnchanged(a, 1)
 		case err != nil:
-			renderErrorBlock(a, r.display+": could not remove LICENSE", err.Error())
-			failed++
+			reportFailed(a, change.repo, "could not remove LICENSE", err.Error())
 		default:
-			renderChanged(a, r.display, "removed LICENSE")
-			removed++
+			reportChanged(a, change, "removed LICENSE")
 		}
 	}
-	summary(removed, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "removed", "unchanged")
 }
 
 func supportedLicenseIDs() []string {

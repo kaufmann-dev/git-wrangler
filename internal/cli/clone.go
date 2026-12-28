@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ type cloneOptions struct {
 	user       string
 	limit      int
 	into       string
+	dryRun     bool
 }
 
 func cloneOptionsFromCommand(a *app, cmd *cobra.Command) (cloneOptions, bool) {
@@ -31,6 +33,7 @@ func cloneOptionsFromCommand(a *app, cmd *cobra.Command) (cloneOptions, bool) {
 		user:       user,
 		limit:      intFlagValue(cmd, "limit"),
 		into:       stringFlagValue(cmd, "into"),
+		dryRun:     confirmationOptionsFromCommand(cmd).dryRun,
 	}, true
 }
 
@@ -55,14 +58,14 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 		resolvedEnv, authSource, ok, err := githubAuthEnv(a)
 		if err != nil {
 			if errors.Is(err, errGitHubCredentialStorageUnavailable) {
-				a.error("Secure credential storage is unavailable. Set GIT_WRANGLER_GITHUB_TOKEN, or use --visibility public to clone only public repositories.")
+				a.errorf(codeMissingCredentials, "Secure credential storage is unavailable. Set GIT_WRANGLER_GITHUB_TOKEN, or use --visibility public to clone only public repositories.")
 			} else {
-				a.error(err.Error())
+				a.errorf(codeFailed, "%s", err.Error())
 			}
 			return 1
 		}
 		if !ok {
-			a.errorf("Git Wrangler GitHub auth is required for %s repository cloning. Run 'git-wrangler init' or 'git-wrangler config set github.auth'.", opts.visibility)
+			a.errorf(codeMissingCredentials, "Git Wrangler GitHub auth is required for %s repository cloning. Run 'git-wrangler init' or 'git-wrangler config set github.auth'.", opts.visibility)
 			return 1
 		}
 		ghEnv = resolvedEnv
@@ -72,35 +75,36 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 	listArgs := githubcli.RepoListArgs(opts.user, opts.visibility, "1")
 	out, err := listGitHubRepositories(a, ghEnv, listArgs)
 	if err != nil {
-		renderErrorBlock(a, "could not list repositories", err.Error())
+		a.errorBlock("could not list repositories", err.Error())
 		return 1
 	}
 	if lineCount(out) == 0 {
 		if opts.visibility == "public" || opts.visibility == "private" {
-			renderStatusLine(a, a.stdout, statusSkip, fmt.Sprintf("no %s repositories found for '%s'", opts.visibility, opts.user), "")
+			reportNothing(a, fmt.Sprintf("no %s repositories found for '%s'", opts.visibility, opts.user))
 		} else {
-			renderStatusLine(a, a.stdout, statusSkip, fmt.Sprintf("no repositories found for '%s'", opts.user), "")
+			reportNothing(a, fmt.Sprintf("no repositories found for '%s'", opts.user))
 		}
-		renderSummary(a, changedCount(a, "cloned", 0), unchangedCount(a, "already present", 0), failedCount(a, 0))
-		return 0
+		return finishReport(a, "cloned", "already present")
 	}
 
 	if opts.into == "" {
 		opts.into = opts.user
 	}
 	if info, err := os.Stat(opts.into); err == nil && !info.IsDir() {
-		a.errorf("Unable to create or access the specified directory '%s'.", opts.into)
+		a.errorf(codeFailed, "Unable to create or access the specified directory '%s'.", opts.into)
 		return 1
 	}
-	if err := os.MkdirAll(opts.into, 0o755); err != nil {
-		a.errorf("Unable to create or access the specified directory '%s'.", opts.into)
-		return 1
+	if !opts.dryRun {
+		if err := os.MkdirAll(opts.into, 0o755); err != nil {
+			a.errorf(codeFailed, "Unable to create or access the specified directory '%s'.", opts.into)
+			return 1
+		}
 	}
 
 	listArgs = githubcli.RepoListArgs(opts.user, opts.visibility, strconv.Itoa(opts.limit))
 	reposOut, err := listGitHubRepositories(a, ghEnv, listArgs)
 	if err != nil {
-		renderErrorBlock(a, "could not list repositories", err.Error())
+		a.errorBlock("could not list repositories", err.Error())
 		return 1
 	}
 	names := []string{}
@@ -108,6 +112,18 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 		if name, _, _ := strings.Cut(line, "\t"); name != "" {
 			names = append(names, name)
 		}
+	}
+	if opts.dryRun {
+		for _, name := range names {
+			target := repo{display: path.Base(name), dir: filepath.Join(opts.into, path.Base(name))}
+			if isDir(target.dir) {
+				reportUnchanged(a, 1)
+				continue
+			}
+			reportPlanned(a, repoChange{repo: target, detail: "would clone " + name + " into " + target.dir})
+		}
+		renderDryRun(a, nothingChanged)
+		return finishReport(a, "cloned", "already present")
 	}
 	results := parallelItemsWithWorkersProgress(a.ctx, names, cloneWorkerLimit, newProgress(a, "Cloning repositories", len(names)), func(name string) (string, string) {
 		return name, name
@@ -117,21 +133,18 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	cloned, present, failed := 0, 0, 0
 	for _, result := range results {
 		switch {
 		case result.err != nil:
-			failed++
-			renderErrorBlock(a, result.name+": clone failed", outputOrError(result.output, result.err))
+			reportFailed(a, result.repo, "clone failed", outputOrError(result.output, result.err))
 		case result.present:
-			present++
+			reportUnchanged(a, 1)
 		default:
-			cloned++
-			renderChanged(a, result.name, "cloned into "+result.dir)
+			directory, _ := filepath.Abs(result.repo.dir)
+			reportChanged(a, repoChange{repo: result.repo}, "cloned into "+directory)
 		}
 	}
-	renderSummary(a, changedCount(a, "cloned", cloned), unchangedCount(a, "already present", present), failedCount(a, failed))
-	return failureCode(failed)
+	return finishReport(a, "cloned", "already present")
 }
 
 func listGitHubRepositories(a *app, ghEnv, args []string) (string, error) {
@@ -141,8 +154,7 @@ func listGitHubRepositories(a *app, ghEnv, args []string) (string, error) {
 }
 
 type cloneResult struct {
-	name    string
-	dir     string
+	repo    repo
 	output  string
 	present bool
 	err     error
@@ -151,36 +163,31 @@ type cloneResult struct {
 var errGitHubCredentialStorageUnavailable = errors.New("GitHub credential storage unavailable")
 
 func cloneRepository(a *app, ghEnv []string, fullName, into string) cloneResult {
-	repoName := fullName
-	if idx := strings.LastIndex(fullName, "/"); idx >= 0 {
-		repoName = fullName[idx+1:]
-	}
+	repoName := path.Base(fullName)
 	target := filepath.Join(into, repoName)
+	result := cloneResult{repo: repo{display: repoName, dir: target}}
 	if isDir(target) {
-		return cloneResult{name: repoName, present: true}
+		result.present = true
+		return result
 	}
 	ownedTarget := !fileExists(target)
-	var out string
-	var err error
 	for attempt := 1; attempt <= remoteRetryAttempts; attempt++ {
-		out, err = a.gh.CaptureEnv(a.ctx, "", ghEnv, "repo", "clone", fullName, target)
-		if err == nil {
-			abs, _ := filepath.Abs(target)
-			return cloneResult{name: repoName, dir: abs}
-		}
-		if a.ctx.Err() != nil || !isTransientRemoteFailure(out, err) || attempt == remoteRetryAttempts {
-			return cloneResult{name: repoName, output: out, err: err}
+		result.output, result.err = a.gh.CaptureEnv(a.ctx, "", ghEnv, "repo", "clone", fullName, target)
+		if result.err == nil || a.ctx.Err() != nil || !isTransientRemoteFailure(result.output, result.err) || attempt == remoteRetryAttempts {
+			return result
 		}
 		if ownedTarget {
 			if cleanupErr := os.RemoveAll(target); cleanupErr != nil {
-				return cloneResult{name: repoName, output: outputOrError(out, err), err: cleanupErr}
+				result.output, result.err = outputOrError(result.output, result.err), cleanupErr
+				return result
 			}
 		}
 		if !waitRemoteRetry(a.ctx, attempt) {
-			return cloneResult{name: repoName, output: out, err: a.ctx.Err()}
+			result.err = a.ctx.Err()
+			return result
 		}
 	}
-	return cloneResult{name: repoName, output: out, err: err}
+	return result
 }
 
 func githubAuthEnv(a *app) ([]string, credentials.Source, bool, error) {

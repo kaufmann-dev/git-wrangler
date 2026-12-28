@@ -2,9 +2,9 @@
 
 ## North Star
 
-Git Wrangler is a human-first fleet console for many repositories. Output should feel calm, dense, and predictable when a user runs one command across a large workspace.
+Git Wrangler is a fleet console for many repositories, used by people and by the AI agents that work for them. Both can do the same things: every command works by hand, and every command that is not a dialog also works without a terminal.
 
-Default human output is the product surface. Do not add scriptability-first output, pagers, global verbosity flags, or machine contracts unless the command explicitly supports JSON or the user asks for that surface.
+People get human output by default. It should feel calm, dense, and predictable when a user runs one command across a large workspace. Do not make it machine-readable, and do not add pagers or global verbosity flags. Agents and scripts get the same results through `--json`.
 
 Keep Cobra-generated `help` and `completion`. Keep the root landing banner.
 
@@ -29,7 +29,7 @@ Stdout is for durable command results: tables, repo blocks, summaries, normal st
 
 Stderr is for progress, prompts, warnings, errors, and captured subprocess failure output.
 
-JSON mode writes exactly one JSON document to stdout. It suppresses progress, colors, prompts, warnings, and human summaries. Stderr should stay empty except Cobra parse errors or unavoidable process-level failures.
+JSON mode writes exactly one JSON document to stdout, also for errors, and nothing to stderr. See [JSON](#json).
 
 Per-repository error blocks must include actionable detail when available. For subprocess failures, render captured stdout/stderr first; if the subprocess produced no output, render the underlying error text instead of only the generic failure subject.
 
@@ -101,17 +101,31 @@ Setup prompts, guided prompts, secret prompts, and final confirmations use the s
 
 Missing required values prompt by default when prompting is available and fail otherwise. `--yes` and `-y` skip confirmations only; they must not fill required values such as names, branches, config values, API keys, or secrets.
 
-Guided commands use command-local `--guided` to prompt for every command-specific behavior option, including targeting and fetch behavior. They never prompt for or summarize meta flags such as `--help`, `--version`, `--guided`, `--yes`, or `--json`. Guided answers are applied through Cobra flag setters, and the selected configuration is summarized on stderr before normal validation and execution. `--guided` requires prompting availability and cannot be combined with `--json`.
+Guided commands use command-local `--guided` to prompt for every command-specific behavior option, including targeting and fetch behavior. They never prompt for or summarize meta flags such as `--help`, `--version`, `--guided`, `--yes`, `--dry-run`, or `--json`. Guided answers are applied through Cobra flag setters, and the selected configuration is summarized on stderr before normal validation and execution. `--guided` requires prompting availability and cannot be combined with `--json`.
 
 Never ask for a confirmation without naming the affected repositories on stdout first. Commands without a preview of their own use `renderTargets`, and only when a prompt follows; with `--yes`, the `OK` lines name them.
 
-Multi-repository commands ask at most one confirmation for the candidate set. A confirmation reached without prompting availability fails nonzero and tells the user to pass `--yes`.
+Multi-repository commands ask at most one confirmation for the candidate set. A confirmation reached without prompting availability fails nonzero and tells the user to pass `--yes` or `--dry-run`.
+
+## Dry Runs
+
+Every command with `--yes`, and `clone`, has `--dry-run`. It runs the same checks and shows the same preview as the real run, prints one `SKIP dry run: nothing was changed` line, and counts the repositories as `planned`. It wins over `--yes`. It may refresh `origin`, like the real run, but never changes a worktree, index, branch, commit, remote, or rewrite baseline, and never sends data to an AI endpoint. Find problems such as uncommitted changes while scanning, so that a dry run already reports them.
+
+## JSON
+
+- Every command has `--json`, except the dialogs `init` and `config set`, and `config unset`, `config file`, `completion`, and `help`.
+- Report results only through the helpers in `report.go`. They print for people and fill the document for `--json`, so both always tell the same story.
+- One row per repository that was changed, planned, skipped, or failed. Repositories with nothing to do are only counted, which keeps documents small for a large workspace.
+- A row says what a reviewer needs to know: a `detail`, and `commits`, `files`, or `messages` where they apply.
+- A problem in one repository is a row with an `error`. A problem that stops the whole command is the top-level `error` with a `code`.
+- JSON mode never asks. Without `--yes` or `--dry-run`, a command that needs a confirmation returns `confirmation_required` together with the planned rows.
+- Print one array element per line. Large documents stay readable line by line without the size of full indentation.
 
 A declined confirmation before mutation is a successful skip/no-op. Print one `SKIP` line saying that nothing was changed and count the candidates as skipped in the summary; do not treat it as a failure.
 
 ## Summaries
 
-Every bulk human command ends with exactly one `Summary:` line on stdout, including failures from earlier phases such as scanning. Use a consistent count order per command. Color numeric/state values, not punctuation, and dim zero counts so that `0 failed` never looks like a failure. Leave out `skipped` when it is 0; always show the other counts.
+Every bulk human command ends with exactly one `Summary:` line on stdout, including failures from earlier phases such as scanning. Use a consistent count order per command. Color numeric/state values, not punctuation, and dim zero counts so that `0 failed` never looks like a failure. Leave out `skipped` when it is 0; always show the other counts. A dry run shows `planned` in place of the first count.
 
 Count orders:
 

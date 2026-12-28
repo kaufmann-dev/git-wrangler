@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
-	gitclient "github.com/kaufmann-dev/git-wrangler/internal/git"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/kaufmann-dev/git-wrangler/internal/ai"
+	gitclient "github.com/kaufmann-dev/git-wrangler/internal/git"
 	"github.com/spf13/cobra"
 )
 
@@ -14,6 +16,7 @@ type reviewOptions struct {
 	target targetOptions
 	json   jsonOptions
 	fetch  fetchOptions
+	diff   bool
 }
 
 func reviewOptionsFromCommand(cmd *cobra.Command) reviewOptions {
@@ -21,6 +24,7 @@ func reviewOptionsFromCommand(cmd *cobra.Command) reviewOptions {
 		target: targetOptionsFromCommand(cmd),
 		json:   jsonOptionsFromCommand(cmd),
 		fetch:  fetchOptionsFromCommand(cmd),
+		diff:   boolFlagValue(cmd, "diff"),
 	}
 }
 
@@ -32,26 +36,31 @@ type reviewResult struct {
 	Unstaged   []gitclient.FileChange `json:"unstaged"`
 	Untracked  []gitclient.FileChange `json:"untracked"`
 	Unpushed   []gitclient.FileChange `json:"unpushed"`
+	Diff       string                 `json:"diff,omitempty"`
 	Error      *jsonError             `json:"error,omitempty"`
 }
 
 func runReview(a *app, cmd *cobra.Command, args []string) int {
 	opts := reviewOptionsFromCommand(cmd)
-	fatal := func(err error) int {
+	if opts.diff && !opts.json.enabled {
+		a.plainErrorf("--diff requires --json.")
+		return 1
+	}
+	fatal := func(code errorCode, err error) int {
 		if opts.json.enabled {
-			return writeJSONStatus(a, map[string]any{"ok": false, "error": jsonError{Message: err.Error()}})
+			return failJSON(a, code, err.Error(), map[string]int{"repositories": 0, "changed": 0, "clean": 0, "unavailable": 0, "failed": 1})
 		}
-		a.error(err.Error())
+		a.errorf(code, "%s", err.Error())
 		return 1
 	}
 	if _, err := a.runner.LookPath("git"); err != nil {
-		return fatal(fmt.Errorf("'git' is required for review: %w", err))
+		return fatal(codeMissingDependency, fmt.Errorf("'git' is required for review: %w", err))
 	}
 	var repos []repo
 	if opts.json.enabled {
 		var err error
 		if repos, err = opts.target.repositories(a); err != nil {
-			return fatal(err)
+			return fatal(codeOf(err), err)
 		}
 	} else {
 		var code int
@@ -68,7 +77,7 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 			interrupted(a)
 			return 1
 		}
-		return fatal(a.ctx.Err())
+		return fatal(codeCancelled, errors.New("operation cancelled"))
 	}
 	collect := func(r repo) reviewResult {
 		row := reviewResult{Name: r.display, Path: r.dir, Comparison: gitclient.Comparison{State: "unavailable"}}
@@ -88,6 +97,12 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 		record(e)
 		row.Untracked, e = a.git.UntrackedChanges(a.ctx, r.dir)
 		record(e)
+		if opts.diff && len(row.Staged)+len(row.Unstaged)+len(row.Untracked) > 0 {
+			row.Diff, _, e = describeUncommitted(a, r, func(env []string) (string, error) {
+				return ai.StagedExcerpt(a.ctx, a.git, r.dir, env)
+			})
+			record(e)
+		}
 		if failure, ok := failures[r.dir]; ok {
 			record(fmt.Errorf("%s", fetchFailureMessage(failure)))
 			return row
@@ -115,7 +130,7 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 			interrupted(a)
 			return 1
 		}
-		return fatal(a.ctx.Err())
+		return fatal(codeCancelled, errors.New("operation cancelled"))
 	}
 	summary := map[string]int{"repositories": len(results), "changed": 0, "clean": 0, "unavailable": 0, "failed": 0}
 	for _, r := range results {

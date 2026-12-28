@@ -389,17 +389,17 @@ func TestDescribePush(t *testing.T) {
 		name, line, detail string
 		upToDate           bool
 	}{
-		{name: "normal", line: " \tHEAD:refs/heads/main\t1111111..2222222", detail: "pushed 3 commits to main"},
-		{name: "uncountable", line: " \tHEAD:refs/heads/main\t3333333..4444444", detail: "pushed to main"},
-		{name: "new branch", line: "*\tHEAD:refs/heads/feat/x\t[new branch]", detail: "pushed new branch feat/x"},
-		{name: "forced", line: "+\tHEAD:refs/heads/main\t1111111...2222222 (forced update)", detail: "force-pushed main"},
+		{name: "normal", line: " \tHEAD:refs/heads/main\t1111111..2222222", detail: "push 3 commits to main"},
+		{name: "uncountable", line: " \tHEAD:refs/heads/main\t3333333..4444444", detail: "push to main"},
+		{name: "new branch", line: "*\tHEAD:refs/heads/feat/x\t[new branch]", detail: "push new branch feat/x"},
+		{name: "forced", line: "+\tHEAD:refs/heads/main\t1111111...2222222 (forced update)", detail: "force-push main"},
 		{name: "current", line: "=\tHEAD:refs/heads/main\t[up to date]", upToDate: true},
-		{name: "unknown", line: "something else", detail: "pushed"},
+		{name: "unknown", line: "something else", detail: "push"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			detail, upToDate := describePush(a, "repo", "remote: note\nTo /tmp/remote.git\n"+tc.line+"\nDone\n")
-			if detail != tc.detail || upToDate != tc.upToDate {
-				t.Fatalf("describePush = %q, %v; want %q, %v", detail, upToDate, tc.detail, tc.upToDate)
+			push := describePush(a, "repo", "remote: note\nTo /tmp/remote.git\n"+tc.line+"\nDone\n")
+			if detail := strings.TrimSpace(push.verb + " " + push.target); detail != tc.detail || push.upToDate != tc.upToDate {
+				t.Fatalf("describePush = %q, %v; want %q, %v", detail, push.upToDate, tc.detail, tc.upToDate)
 			}
 		})
 	}

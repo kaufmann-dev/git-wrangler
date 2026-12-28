@@ -101,32 +101,32 @@ func TestCommandSurfaceMatchesExpected(t *testing.T) {
 		group string
 		flags []string
 	}{
-		{name: "activity", group: "utility", flags: strings.Fields("all global-scale guided repo user year")},
-		{name: "clone", group: "remote", flags: strings.Fields("guided into limit user visibility")},
-		{name: "commit", group: "local", flags: strings.Fields("body coauthor concurrency guided repo rpm timeout yes")},
+		{name: "activity", group: "utility", flags: strings.Fields("all global-scale guided json repo user year")},
+		{name: "clone", group: "remote", flags: strings.Fields("dry-run guided into json limit user visibility")},
+		{name: "commit", group: "local", flags: strings.Fields("body coauthor concurrency dry-run guided json repo rpm timeout yes")},
 		{name: "config", group: "utility"},
 		{name: "doctor", group: "utility", flags: strings.Fields("json")},
-		{name: "fetch", group: "remote", flags: strings.Fields("guided prune repo")},
-		{name: "fix-gitignore", group: "local", flags: strings.Fields("guided repo yes")},
+		{name: "fetch", group: "remote", flags: strings.Fields("guided json prune repo")},
+		{name: "fix-gitignore", group: "local", flags: strings.Fields("dry-run guided json repo yes")},
 		{name: "info", group: "utility", flags: strings.Fields("guided json no-fetch repo")},
 		{name: "init", group: "utility"},
-		{name: "license", group: "local", flags: strings.Fields("guided name overwrite repo type year yes")},
-		{name: "log", group: "utility", flags: strings.Fields("author branches guided limit repo scope since summary type unconventional until")},
-		{name: "pull", group: "remote", flags: strings.Fields("guided rebase repo")},
-		{name: "push", group: "remote", flags: strings.Fields("force force-unsafe guided repo yes")},
-		{name: "remove-secrets", group: "history", flags: strings.Fields("guided no-fetch repo yes")},
-		{name: "rename-branch", group: "local", flags: strings.Fields("guided newbranch oldbranch repo yes")},
+		{name: "license", group: "local", flags: strings.Fields("dry-run guided json name overwrite repo type year yes")},
+		{name: "log", group: "utility", flags: strings.Fields("author branches diff guided json limit repo scope since summary type unconventional until")},
+		{name: "pull", group: "remote", flags: strings.Fields("guided json rebase repo")},
+		{name: "push", group: "remote", flags: strings.Fields("dry-run force force-unsafe guided json repo yes")},
+		{name: "remove-secrets", group: "history", flags: strings.Fields("dry-run guided json no-fetch repo yes")},
+		{name: "rename-branch", group: "local", flags: strings.Fields("dry-run guided json newbranch oldbranch repo yes")},
 		{name: "rename-repo", group: "remote", flags: strings.Fields("description repo")},
-		{name: "reset", group: "local", flags: strings.Fields("guided repo yes")},
-		{name: "review", group: "local", flags: strings.Fields("guided json no-fetch repo")},
-		{name: "rewrite-authors", group: "history", flags: strings.Fields("author email guided name no-fetch repo rewrite-after rewrite-before yes")},
+		{name: "reset", group: "local", flags: strings.Fields("dry-run guided json repo yes")},
+		{name: "review", group: "local", flags: strings.Fields("diff guided json no-fetch repo")},
+		{name: "rewrite-authors", group: "history", flags: strings.Fields("author dry-run email guided json name no-fetch repo rewrite-after rewrite-before yes")},
 		{name: "rewrite-coauthors", group: "history"},
-		{name: "rewrite-commits", group: "history", flags: strings.Fields("author batch-size body concurrency guided no-fetch remove-coauthors repo require-scope rewrite-after rewrite-before rpm skip-conventional timeout yes")},
-		{name: "rewrite-dates", group: "history", flags: strings.Fields("author days end-date frequency guided no-fetch repo rewrite-after rewrite-before seed spread start-date until window yes")},
-		{name: "rewrite-hours", group: "history", flags: strings.Fields("author guided no-fetch repo rewrite-after rewrite-before window yes")},
-		{name: "rollback-rewrites", group: "history", flags: strings.Fields("guided repo yes")},
+		{name: "rewrite-commits", group: "history", flags: strings.Fields("author batch-size body concurrency dry-run guided json no-fetch remove-coauthors repo require-scope rewrite-after rewrite-before rpm skip-conventional timeout yes")},
+		{name: "rewrite-dates", group: "history", flags: strings.Fields("author days dry-run end-date frequency guided json no-fetch repo rewrite-after rewrite-before seed spread start-date until window yes")},
+		{name: "rewrite-hours", group: "history", flags: strings.Fields("author dry-run guided json no-fetch repo rewrite-after rewrite-before window yes")},
+		{name: "rollback-rewrites", group: "history", flags: strings.Fields("dry-run guided json repo yes")},
 		{name: "status", group: "utility", flags: strings.Fields("guided json no-fetch repo")},
-		{name: "untrack", group: "local", flags: strings.Fields("guided repo yes")},
+		{name: "untrack", group: "local", flags: strings.Fields("dry-run guided json repo yes")},
 		{name: "version", group: "utility", flags: strings.Fields("json")},
 	} {
 		cmd := commandByName(t, root, tc.name)
@@ -190,9 +190,9 @@ func TestRewriteCoauthorSubcommandSurface(t *testing.T) {
 		name  string
 		flags string
 	}{
-		{name: "add", flags: "author coauthor guided no-fetch repo rewrite-after rewrite-before yes"},
-		{name: "replace", flags: "author coauthor email guided no-fetch repo rewrite-after rewrite-before yes"},
-		{name: "remove", flags: "all author email guided no-fetch repo rewrite-after rewrite-before trailer yes"},
+		{name: "add", flags: "author coauthor dry-run guided json no-fetch repo rewrite-after rewrite-before yes"},
+		{name: "replace", flags: "author coauthor dry-run email guided json no-fetch repo rewrite-after rewrite-before yes"},
+		{name: "remove", flags: "all author dry-run email guided json no-fetch repo rewrite-after rewrite-before trailer yes"},
 	} {
 		cmd := commandByName(t, parent, tc.name)
 		if got := strings.Join(localFlagNames(cmd), " "); got != tc.flags {
@@ -229,7 +229,7 @@ func TestLicenseRemoveSubcommandSurfaceMatchesExpected(t *testing.T) {
 	license := commandByName(t, root, "license")
 	remove := childCommandByName(t, license, "remove")
 	got := localFlagNames(remove)
-	want := strings.Fields("guided repo yes")
+	want := strings.Fields("dry-run guided json repo yes")
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("license remove flags = %q, want %q", got, want)
 	}

@@ -21,9 +21,6 @@ type hourRewriteScan struct {
 	repo             repo
 	err              error
 	errLabel         string
-	hasHead          bool
-	noBranches       bool
-	noCommits        bool
 	branches         []dateBranchRef
 	commits          []rewriteDateCommit
 	selected         []int
@@ -111,19 +108,14 @@ func runRewriteHoursRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		return 1
 	}
 
-	summary := func(rewritten, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "rewritten", rewritten), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
-	unchanged, failed := 0, 0
 	candidates := []dateCandidate{}
 	for _, scan := range scans {
 		if scan.err != nil {
-			renderErrorBlock(a, scan.repo.display+": "+scan.errLabel, scan.err.Error())
-			failed++
+			reportFailed(a, scan.repo, scan.errLabel, scan.err.Error())
 			continue
 		}
-		if !scan.hasHead || scan.noBranches || scan.noCommits || len(scan.selected) == 0 {
-			unchanged++
+		if len(scan.selected) == 0 {
+			reportUnchanged(a, 1)
 			continue
 		}
 		candidates = append(candidates, dateCandidate{
@@ -137,31 +129,28 @@ func runRewriteHoursRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		})
 	}
 	if len(candidates) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "rewritten", "unchanged")
 	}
 
 	plan, err := planRewriteHourCandidates(candidates, opts.timeSchedule)
-	unchanged += plan.skippedCandidates
+	reportUnchanged(a, plan.skippedCandidates)
 	if err != nil {
-		renderErrorBlock(a, "rewrite-hours: could not plan hours", err.Error())
-		summary(0, unchanged, 0, failed+len(plan.candidates))
-		return 1
+		a.errorBlock("rewrite-hours: could not plan hours", err.Error())
+		for _, candidate := range plan.candidates {
+			a.report.set(repoChange{repo: candidate.repo}, rowFailed, "", "the hours could not be planned")
+		}
+		return finishReport(a, "rewritten", "unchanged")
 	}
 	if len(plan.candidates) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "rewritten", "unchanged")
 	}
 	renderRewriteHourPlan(a, plan, opts.selection)
 	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(plan.candidates))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rewrite for %s?", repositoryCount(len(plan.candidates))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, len(plan.candidates), failed)
-		return failureCode(failed)
+	changes := changesOf(plan.candidates, func(candidate dateCandidate) repoChange {
+		return repoChange{repo: candidate.repo, detail: "rewrite " + countOf(len(candidate.selected), "commit", "commits"), commits: len(candidate.selected)}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Proceed with rewrite for %s?", repositoryCount(len(plan.candidates))), nothingChanged, changes) {
+		return finishReport(a, "rewritten", "unchanged")
 	}
 
 	applies := make([]hourApply, 0, len(plan.candidates))
@@ -177,27 +166,12 @@ func runRewriteHoursRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 	if interrupted(a) {
 		return 1
 	}
-	rewritten := 0
-	for _, result := range results {
-		r := result.apply.candidate.repo
-		if result.err == nil {
-			if result.restoreErr != nil {
-				renderErrorBlock(a, r.display+": hour rewrite completed, but origin could not be restored", result.restoreErr.Error())
-				failed++
-				continue
-			}
-			renderChanged(a, r.display, "rewrote "+countOf(len(result.apply.candidate.selected), "commit", "commits"))
-			rewritten++
-			continue
+	for i, result := range results {
+		if !reportRewriteFailure(a, changes[i].repo, "rewrite failed", result.output, result.err, result.restoreErr) {
+			reportChanged(a, changes[i], "rewrote "+countOf(changes[i].commits, "commit", "commits"))
 		}
-		renderErrorBlock(a, r.display+": rewrite failed", outputOrError(result.output, result.err))
-		if result.restoreErr != nil {
-			renderErrorBlock(a, r.display+": hour rewrite failed, and origin could not be restored", result.restoreErr.Error())
-		}
-		failed++
 	}
-	summary(rewritten, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "rewritten", "unchanged")
 }
 
 func scanRewriteHoursRepo(a *app, r repo, selection rewriteSelection) hourRewriteScan {
@@ -205,21 +179,21 @@ func scanRewriteHoursRepo(a *app, r repo, selection rewriteSelection) hourRewrit
 		return hourRewriteScan{repo: r}
 	}
 	if _, _, err := loadRewriteBaseline(r.gitDir); err != nil {
-		return hourRewriteScan{repo: r, hasHead: true, err: err, errLabel: "could not read rewrite baseline"}
+		return hourRewriteScan{repo: r, err: err, errLabel: "could not read rewrite baseline"}
 	}
 	branches, err := localBranchRefs(a, r.dir)
 	if err != nil {
-		return hourRewriteScan{repo: r, hasHead: true, err: err, errLabel: "could not list local branches"}
+		return hourRewriteScan{repo: r, err: err, errLabel: "could not list local branches"}
 	}
 	if len(branches) == 0 {
-		return hourRewriteScan{repo: r, hasHead: true, noBranches: true}
+		return hourRewriteScan{repo: r}
 	}
 	commits, err := collectRewriteDateCommits(a, r.dir, branchRefNames(branches))
 	if err != nil {
-		return hourRewriteScan{repo: r, hasHead: true, err: err, errLabel: "could not read commit metadata"}
+		return hourRewriteScan{repo: r, err: err, errLabel: "could not read commit metadata"}
 	}
 	if len(commits) == 0 {
-		return hourRewriteScan{repo: r, hasHead: true, noCommits: true}
+		return hourRewriteScan{repo: r}
 	}
 	selected := make([]int, 0, len(commits))
 	hasSigned := false
@@ -240,9 +214,13 @@ func scanRewriteHoursRepo(a *app, r repo, selection rewriteSelection) hourRewrit
 		commits[i].originalCommitterDate = commits[i].committerDate
 		selected = append(selected, i)
 	}
+	if len(selected) > 0 {
+		if err := requireCleanWorktree(a, r.dir); err != nil {
+			return hourRewriteScan{repo: r, err: err, errLabel: cannotRewrite}
+		}
+	}
 	return hourRewriteScan{
 		repo:             r,
-		hasHead:          true,
 		branches:         branches,
 		commits:          commits,
 		selected:         selected,

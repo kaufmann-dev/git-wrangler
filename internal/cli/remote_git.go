@@ -8,12 +8,12 @@ import (
 	"github.com/kaufmann-dev/git-wrangler/internal/git"
 )
 
-func renderRemoteGitFailure(a *app, r repo, operation, output string, err error) {
+func reportRemoteGitFailure(a *app, r repo, operation, output string, err error) {
 	if timeoutMessage, ok := remoteTimeoutMessage(err); ok {
-		renderErrorBlock(a, fmt.Sprintf("%s: %s", r.display, timeoutMessage), output)
+		reportFailed(a, r, timeoutMessage, output)
 		return
 	}
-	renderErrorBlock(a, fmt.Sprintf("%s: git %s failed", r.display, operation), outputOrError(output, err))
+	reportFailed(a, r, "git "+operation+" failed", outputOrError(output, err))
 }
 
 func remoteGitFailureMessage(operation, output string, err error) string {

@@ -555,6 +555,7 @@ func TestGuidedCommandAndYesSurfaces(t *testing.T) {
 	yesWant := strings.Fields("commit fix-gitignore license push remove-secrets rename-branch reset rewrite-authors rewrite-commits rewrite-dates rewrite-hours rollback-rewrites untrack")
 	assertFlagSurface(t, root, "guided", guidedWant)
 	assertFlagSurface(t, root, "yes", yesWant)
+	assertFlagSurface(t, root, "dry-run", append([]string{"clone"}, yesWant...))
 	for _, name := range yesWant {
 		cmd := commandByName(t, root, name)
 		if flag := cmd.Flags().ShorthandLookup("y"); flag == nil || flag.Name != "yes" {
@@ -572,7 +573,7 @@ func TestGuidedSchemasCoverEveryBehaviorFlagAndExcludeMetaFlags(t *testing.T) {
 		want := []string{}
 		cmd.Flags().VisitAll(func(flag *pflag.Flag) {
 			switch flag.Name {
-			case "guided", "yes", "json":
+			case "guided", "yes", "dry-run", "json", "diff":
 				return
 			default:
 				want = append(want, flag.Name)

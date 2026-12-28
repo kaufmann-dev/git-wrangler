@@ -74,10 +74,6 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 
-	summary := func(rolledBack, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "rolled back", rolledBack), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
-	unchanged, failed := 0, 0
 	candidates := []rollbackRewriteCandidate{}
 	totalKnown := 0
 	totalUnbaselined := 0
@@ -85,12 +81,11 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 	totalReplayBranches := 0
 	for _, scan := range scans {
 		if scan.err != nil {
-			renderErrorBlock(a, scan.repo.display+": "+scan.errLabel, scan.err.Error())
-			failed++
+			reportFailed(a, scan.repo, scan.errLabel, scan.err.Error())
 			continue
 		}
 		if !scan.hasHead || scan.noBaseline || scan.affectedBranches == 0 {
-			unchanged++
+			reportUnchanged(a, 1)
 			continue
 		}
 		candidates = append(candidates, rollbackRewriteCandidate{
@@ -104,20 +99,20 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 		totalReplayBranches += scan.replayBranches
 	}
 	if len(candidates) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "rolled back", "unchanged")
 	}
 	renderRollbackRewritePlan(a, candidates, totalKnown, totalUnbaselined, totalAffectedBranches, totalReplayBranches)
 	renderWarning(a, fmt.Sprintf("This rollback rewrites local branch history in %s. Replayed commits may get new hashes or lose signatures.", repositoryCount(len(candidates))))
 	renderWarning(a, "Rollback is local-only. Propagate restored history with git-wrangler push --force.")
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rollback for %s?", repositoryCount(len(candidates))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, len(candidates), failed)
-		return failureCode(failed)
+	changes := changesOf(candidates, func(candidate rollbackRewriteCandidate) repoChange {
+		detail, commits := "restore "+countOf(affectedBranchCount(candidate.branches), "branch", "branches"), 0
+		for _, branch := range candidate.branches {
+			commits += branch.KnownCommits
+		}
+		return repoChange{repo: candidate.repo, detail: detail, commits: commits}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Proceed with rollback for %s?", repositoryCount(len(candidates))), nothingChanged, changes) {
+		return finishReport(a, "rolled back", "unchanged")
 	}
 
 	applies := make([]rollbackRewriteApply, 0, len(candidates))
@@ -133,19 +128,14 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	rolledBack := 0
-	for _, result := range results {
-		r := result.apply.candidate.repo
-		if result.err == nil {
-			renderChanged(a, r.display, "restored "+countOf(affectedBranchCount(result.apply.candidate.branches), "branch", "branches"))
-			rolledBack++
+	for i, result := range results {
+		if result.err != nil {
+			reportFailed(a, changes[i].repo, "rollback failed", result.err.Error())
 			continue
 		}
-		renderErrorBlock(a, r.display+": rollback failed", result.err.Error())
-		failed++
+		reportChanged(a, changes[i], "restored "+countOf(affectedBranchCount(result.apply.candidate.branches), "branch", "branches"))
 	}
-	summary(rolledBack, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "rolled back", "unchanged")
 }
 
 func scanRollbackRewriteRepo(a *app, r repo) rollbackRewriteScan {
@@ -192,7 +182,7 @@ func scanRollbackRewriteRepo(a *app, r repo) rollbackRewriteScan {
 			replay++
 		}
 	}
-	if affected > 0 && !rewriteDatesWorkingTreeClean(a, r.dir) {
+	if affected > 0 && !workingTreeClean(a, r.dir) {
 		return rollbackRewriteScan{repo: r, hasHead: true, err: fmt.Errorf("working tree must be clean before rollback"), errLabel: "could not prepare rollback"}
 	}
 	return rollbackRewriteScan{
@@ -264,7 +254,7 @@ func renderRollbackRewritePlan(a *app, candidates []rollbackRewriteCandidate, kn
 }
 
 func applyRollbackRewriteCandidate(a *app, candidate rollbackRewriteCandidate) error {
-	if !rewriteDatesWorkingTreeClean(a, candidate.repo.dir) {
+	if !workingTreeClean(a, candidate.repo.dir) {
 		return fmt.Errorf("working tree must be clean before rollback")
 	}
 	if err := importRewriteBaselineBundles(a, candidate.repo, candidate.manifest); err != nil {

@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,7 +68,7 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 	if !ok {
 		return 1
 	}
-	if !preflightAI(a, settings, time.Duration(opts.ai.timeout)*time.Second) {
+	if !opts.confirmation.dryRun && !preflightAI(a, settings, time.Duration(opts.ai.timeout)*time.Second) {
 		return 1
 	}
 	if !requireGit(a, "commit") {
@@ -77,16 +79,21 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 		return code
 	}
 
-	summary := func(committed, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "committed", committed), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
-	changes, unchanged, failed := collectCommitChanges(a, repos)
+	changes := collectCommitChanges(a, repos)
 	if a.ctx.Err() != nil {
 		return 1
 	}
-	if failed > 0 || len(changes) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+	planned := changesOf(changes, func(change commitAIChange) repoChange {
+		return repoChange{repo: change.repo, detail: "commit all changes", commits: 1}
+	})
+	if a.report.count(rowFailed) > 0 {
+		for _, change := range planned {
+			reportSkipped(a, change.repo, "not committed, because other repositories failed")
+		}
+		return finishReport(a, "committed", "unchanged")
+	}
+	if len(changes) == 0 {
+		return finishReport(a, "committed", "unchanged")
 	}
 
 	bodyLines := []string{
@@ -106,22 +113,12 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 		{key: "Context", value: "automatic, bounded request packing"},
 		{key: "API batches", value: fmt.Sprintf("%d", ai.RequestBatchCount(inputsFromChanges(changes), 4))},
 	}, bodyLines)
-	if !opts.confirmation.yes {
-		targets := make([]repo, 0, len(changes))
-		for _, change := range changes {
-			targets = append(targets, change.repo)
-		}
+	if opts.confirmation.listsTargets() {
 		fmt.Fprintln(a.stderr)
-		renderTargets(a, repositoryTargets(targets))
+		renderTargets(a, planned)
 	}
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, "Send this data to the configured API endpoint?")
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderStatusLine(a, a.stdout, statusSkip, "stopped before sending any data", "")
-		summary(0, unchanged, len(changes), 0)
-		return 0
+	if !confirmChanges(a, opts.confirmation, "Send this data to the configured API endpoint?", "stopped before sending any data", planned) {
+		return finishReport(a, "committed", "unchanged")
 	}
 
 	inputs := make([]ai.GenerationInput, 0, len(changes))
@@ -151,13 +148,18 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 	if len(generationFailures) > 0 {
 		if allGenerationFailuresAre(generationFailures, ai.ErrAPICancelled.Error()) {
 			renderStatusLine(a, a.stdout, statusSkip, "stopped while sending API requests", "no commit was created")
+			a.report.stop(codeCancelled, "stopped while sending API requests; no commit was created")
 			return 1
 		}
-		for _, failure := range generationFailures {
-			renderStatusLine(a, a.stderr, statusError, failure.RepoName, failure.Reason)
+		for _, change := range changes {
+			index := slices.IndexFunc(generationFailures, func(failure ai.GenerationFailure) bool { return failure.ID == change.input.ID })
+			if index >= 0 {
+				reportFailed(a, change.repo, generationFailures[index].Reason, "")
+			} else {
+				reportSkipped(a, change.repo, "not committed, because other messages could not be generated")
+			}
 		}
-		summary(0, unchanged, 0, len(generationFailures))
-		return 1
+		return finishReport(a, "committed", "unchanged")
 	}
 
 	commitResults := parallelItemsWithWorkersProgress(a.ctx, changes, gitMutationWorkerCount(len(changes)), newProgress(a, "Creating AI commits", len(changes)), func(change commitAIChange) (string, string) {
@@ -176,23 +178,19 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	committed := 0
-	for _, result := range commitResults {
-		name := result.change.repo.display
+	for i, result := range commitResults {
+		message := messages[result.change.input.ID]
 		switch {
 		case result.err == nil:
-			renderChanged(a, name, messages[result.change.input.ID].Subject)
-			committed++
+			planned[i].messages = []messageChange{{To: ai.FormatMessage(message)}}
+			reportChanged(a, planned[i], message.Subject)
 		case result.stageErr:
-			renderErrorBlock(a, name+": could not stage changes", outputOrError(result.out, result.err))
-			failed++
+			reportFailed(a, result.change.repo, "could not stage changes", outputOrError(result.out, result.err))
 		default:
-			renderErrorBlock(a, name+": could not commit changes", outputOrError(result.out, result.err))
-			failed++
+			reportFailed(a, result.change.repo, "could not commit changes", outputOrError(result.out, result.err))
 		}
 	}
-	summary(committed, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "committed", "unchanged")
 }
 
 func commitMessageArgs(message ai.Message, includeBody bool, coauthors []trailers.Identity) []string {
@@ -230,36 +228,20 @@ func inputsFromChanges(changes []commitAIChange) []ai.GenerationInput {
 	return inputs
 }
 
-func collectCommitChanges(a *app, repos []repo) ([]commitAIChange, int, int) {
+func collectCommitChanges(a *app, repos []repo) []commitAIChange {
 	type commitAICollectResult struct {
-		change       commitAIChange
-		repo         repo
-		err          error
-		stageFailed  bool
-		contextError bool
-		unchanged    bool
+		change    commitAIChange
+		repo      repo
+		err       error
+		problem   string
+		unchanged bool
 	}
 	results := parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Preparing AI commits", len(repos)), func(r repo) commitAICollectResult {
-		tempDir, err := os.MkdirTemp("", "git-wrangler-commit-index-*")
+		contextText, problem, err := describeUncommitted(a, r, func(env []string) (string, error) {
+			return ai.BuildStagedContextWithEnv(a.ctx, a.git, r.dir, r.display, env)
+		})
 		if err != nil {
-			return commitAICollectResult{repo: r, err: err, stageFailed: true}
-		}
-		defer os.RemoveAll(tempDir)
-		env := []string{"GIT_INDEX_FILE=" + filepath.Join(tempDir, "index")}
-		if _, err := a.git.Capture(a.ctx, r.dir, nil, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
-			if _, err := a.git.Capture(a.ctx, r.dir, env, "read-tree", "HEAD"); err != nil {
-				return commitAICollectResult{repo: r, err: err, stageFailed: true}
-			}
-		}
-		if _, err := a.git.Capture(a.ctx, r.dir, env, "add", "-A"); err != nil {
-			return commitAICollectResult{repo: r, err: err, stageFailed: true}
-		}
-		if _, err := a.git.Capture(a.ctx, r.dir, env, "diff", "--cached", "--quiet"); err == nil {
-			return commitAICollectResult{repo: r, unchanged: true}
-		}
-		contextText, err := ai.BuildStagedContextWithEnv(a.ctx, a.git, r.dir, r.display, env)
-		if err != nil {
-			return commitAICollectResult{repo: r, err: err, contextError: true}
+			return commitAICollectResult{repo: r, err: err, problem: problem}
 		}
 		if contextText == "" {
 			return commitAICollectResult{repo: r, unchanged: true}
@@ -278,25 +260,44 @@ func collectCommitChanges(a *app, repos []repo) ([]commitAIChange, int, int) {
 		}
 	})
 	if interrupted(a) {
-		return nil, 0, 1
+		return nil
 	}
 	changes := []commitAIChange{}
-	unchanged := 0
-	failed := 0
 	for _, result := range results {
 		switch {
-		case result.stageFailed:
-			renderStatusLine(a, a.stderr, statusError, result.repo.display, "could not stage changes")
-			failed++
-		case result.contextError:
-			renderErrorBlock(a, result.repo.display+": could not prepare commit context", result.err.Error())
-			failed++
+		case result.err != nil:
+			reportFailed(a, result.repo, result.problem, result.err.Error())
 		case result.unchanged:
-			unchanged++
+			reportUnchanged(a, 1)
 		default:
 			result.change.input.ID = fmt.Sprintf("c%06d", len(changes)+1)
 			changes = append(changes, result.change)
 		}
 	}
-	return changes, unchanged, failed
+	return changes
+}
+
+// describeUncommitted stages all changes in a temporary index and describes
+// them. The text is empty without changes. The real index stays as it is.
+func describeUncommitted(a *app, r repo, describe func(env []string) (string, error)) (text, problem string, err error) {
+	const stageProblem = "could not stage changes"
+	tempDir, err := os.MkdirTemp("", "git-wrangler-commit-index-*")
+	if err != nil {
+		return "", stageProblem, err
+	}
+	defer os.RemoveAll(tempDir)
+	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tempDir, "index")}
+	if _, err := a.git.Capture(a.ctx, r.dir, nil, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		if out, err := a.git.Capture(a.ctx, r.dir, env, "read-tree", "HEAD"); err != nil {
+			return "", stageProblem, errors.New(outputOrError(out, err))
+		}
+	}
+	if out, err := a.git.Capture(a.ctx, r.dir, env, "add", "-A"); err != nil {
+		return "", stageProblem, errors.New(outputOrError(out, err))
+	}
+	if _, err := a.git.Capture(a.ctx, r.dir, env, "diff", "--cached", "--quiet"); err == nil {
+		return "", "", nil
+	}
+	text, err = describe(env)
+	return text, "could not prepare commit context", err
 }

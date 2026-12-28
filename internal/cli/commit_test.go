@@ -362,7 +362,7 @@ func TestCommitCancelBeforeAPIDoesNotStageRealIndex(t *testing.T) {
 	if len(columnValues(stdout.String())) != 1 {
 		t.Fatalf("repository was not named before the prompt:\n%s", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "SKIP stopped before sending any data\nSummary: 0 committed, 0 unchanged, 1 skipped, 0 failed") {
+	if !strings.Contains(stdout.String(), "SKIP declined: stopped before sending any data\nSummary: 0 committed, 0 unchanged, 1 skipped, 0 failed") {
 		t.Fatalf("missing cancellation output:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }
@@ -409,9 +409,9 @@ func TestCommitPreparationUsesMutationWorkerCap(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	a := newApp(context.Background(), runner, strings.NewReader(""), &stdout, &stderr)
 
-	changes, unchanged, failed := collectCommitChanges(a, repos)
-	if len(changes) != 0 || unchanged != len(repos) || failed != 0 {
-		t.Fatalf("changes=%d unchanged=%d failed=%d", len(changes), unchanged, failed)
+	changes := collectCommitChanges(a, repos)
+	if len(changes) != 0 || a.report.unchanged != len(repos) || len(a.report.rows) != 0 {
+		t.Fatalf("changes=%d report=%+v", len(changes), a.report)
 	}
 	if maxActiveAdds > gitMutationWorkerCount(len(repos)) {
 		t.Fatalf("active temp-index adds = %d, want <= %d", maxActiveAdds, gitMutationWorkerCount(len(repos)))

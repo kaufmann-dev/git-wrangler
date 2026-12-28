@@ -14,19 +14,34 @@ import (
 
 func (a *app) ok(message string) { renderStatusLine(a, a.stdout, statusOK, message, "") }
 
-func (a *app) error(message string) { renderStatusLine(a, a.stderr, statusError, message, "") }
-
-func (a *app) errorf(format string, args ...any) {
-	a.error(fmt.Sprintf(format, args...))
+// errorf reports an error that stops the command.
+func (a *app) errorf(code errorCode, format string, args ...any) {
+	message := fmt.Sprintf(format, args...)
+	renderStatusLine(a, a.stderr, statusError, message, "")
+	a.report.stop(code, message)
 }
 
+// errorBlock is errorf with the output of a failed step below the message.
+func (a *app) errorBlock(message, output string) {
+	renderErrorBlock(a, message, output)
+	a.report.stop(codeFailed, message+": "+strings.TrimSpace(output))
+}
+
+// plainErrorf reports a usage error in the style of Cobra's parse errors.
 func (a *app) plainErrorf(format string, args ...any) {
-	fmt.Fprintf(a.stderr, "%sError: %s%s\n", a.ui.Red, fmt.Sprintf(format, args...), a.ui.Reset)
+	a.plainFailf(codeInvalidUsage, format, args...)
+}
+
+// plainFailf is plainErrorf for errors that better arguments cannot fix.
+func (a *app) plainFailf(code errorCode, format string, args ...any) {
+	message := fmt.Sprintf(format, args...)
+	fmt.Fprintf(a.stderr, "%sError: %s%s\n", a.ui.Red, message, a.ui.Reset)
+	a.report.stop(code, message)
 }
 
 func requireCommand(a *app, name, context string) bool {
 	if _, err := a.runner.LookPath(name); err != nil {
-		a.errorf("'%s' is required for %s. Install it and make sure it is on PATH.", name, context)
+		a.errorf(codeMissingDependency, "'%s' is required for %s. Install it and make sure it is on PATH.", name, context)
 		return false
 	}
 	return true
@@ -40,7 +55,7 @@ func filterRepoCommand(a *app, commandContext string) ([]string, bool) {
 	if cmd, ok := a.git.FilterRepoCommand(a.ctx); ok {
 		return cmd, true
 	}
-	a.errorf("'git-filter-repo' or 'git filter-repo' is required for %s.", commandContext)
+	a.errorf(codeMissingDependency, "'git-filter-repo' or 'git filter-repo' is required for %s.", commandContext)
 	return nil, false
 }
 
@@ -64,6 +79,16 @@ func findGitRepositories(a *app, root string) ([]repo, error) {
 	return result, nil
 }
 
+// usageError marks an error that is caused by the arguments.
+type usageError struct{ error }
+
+func codeOf(err error) errorCode {
+	if errors.As(err, &usageError{}) {
+		return codeInvalidUsage
+	}
+	return codeFailed
+}
+
 // resolveRepositoryTargets returns the named repositories, or every repository
 // below the current directory when none is named.
 func resolveRepositoryTargets(a *app, names []string) ([]repo, error) {
@@ -75,7 +100,7 @@ func resolveRepositoryTargets(a *app, names []string) ([]repo, error) {
 	for _, name := range names {
 		r, err := repos.ResolveExact(name)
 		if err != nil {
-			return nil, err
+			return nil, usageError{err}
 		}
 		if path := repos.CanonicalPath(r.Dir); !seen[path] {
 			seen[path] = true
@@ -93,7 +118,7 @@ func selectRepositories(a *app, load func(*app) ([]repo, error)) ([]repo, int) {
 	case a.ctx.Err() != nil:
 		return nil, 1
 	case err != nil:
-		a.error(err.Error())
+		a.errorf(codeOf(err), "%s", err.Error())
 		return nil, 1
 	case len(repos) == 0:
 		renderWarning(a, "No Git repositories found in the specified directory.")
@@ -105,19 +130,22 @@ func selectRepositories(a *app, load func(*app) ([]repo, error)) ([]repo, int) {
 func confirm(a *app, question string) confirmationResult {
 	result, err := a.prompts.confirm(question)
 	if err != nil {
-		a.plainErrorf("could not read confirmation: %s", err.Error())
+		a.plainFailf(codeFailed, "could not read confirmation: %s", err.Error())
 		a.promptFailed = true
 		return confirmationUnavailable
 	}
 	if result == confirmationUnavailable {
-		a.plainErrorf("confirmation requires an interactive terminal; pass --yes to confirm noninteractively.")
+		a.plainFailf(codeConfirmationRequired, "confirmation requires an interactive terminal; pass --yes to confirm noninteractively, or --dry-run to only preview.")
 		a.promptFailed = true
 	}
 	return result
 }
 
-func confirmOrSkip(a *app, yes bool, question string) confirmationResult {
-	if yes {
+func confirmOrSkip(a *app, opts confirmationOptions, question string) confirmationResult {
+	switch {
+	case opts.dryRun:
+		return confirmationDryRun
+	case opts.yes:
 		return confirmationAccepted
 	}
 	return confirm(a, question)
@@ -157,7 +185,7 @@ func requiredStringFlag(a *app, cmd *cobra.Command, name, prompt string) (string
 		return "", false
 	}
 	if err != nil {
-		a.plainErrorf("could not read --%s: %s", name, err.Error())
+		a.plainFailf(codeFailed, "could not read --%s: %s", name, err.Error())
 		return "", false
 	}
 	if answer == "" {

@@ -30,64 +30,47 @@ func runUntrack(a *app, cmd *cobra.Command, args []string) int {
 		return code
 	}
 	type untrackScan struct {
-		repo         repo
-		out          string
-		err          error
-		hasGitignore bool
+		repo  repo
+		files []string
+		err   error
 	}
 	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Scanning ignored tracked files", len(repos)), func(r repo) untrackScan {
 		if !fileExists(filepath.Join(r.dir, ".gitignore")) {
 			return untrackScan{repo: r}
 		}
-		out, err := a.git.Stdout(a.ctx, r.dir, nil, "ls-files", "--ignored", "--cached", "--exclude-standard")
-		return untrackScan{repo: r, out: out, err: err, hasGitignore: true}
+		files, err := ignoredTrackedFiles(a, r.dir)
+		return untrackScan{repo: r, files: files, err: err}
 	})
 	if interrupted(a) {
 		return 1
 	}
-	summary := func(updated, unchanged, skipped, failed int) {
-		renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
-	}
 	applies := []untrackScan{}
-	unchanged, failed := 0, 0
 	for _, scan := range scans {
 		r := scan.repo
-		if !scan.hasGitignore {
-			unchanged++
-			continue
-		}
 		if scan.err != nil {
-			renderErrorBlock(a, r.display+": could not list ignored tracked files", scan.err.Error())
-			failed++
+			reportFailed(a, r, "could not list ignored tracked files", scan.err.Error())
 			continue
 		}
-		if strings.TrimSpace(scan.out) == "" {
-			unchanged++
+		if len(scan.files) == 0 {
+			reportUnchanged(a, 1)
 			continue
 		}
 		renderRepoHeader(a, r.display)
-		fmt.Fprintf(a.stdout, "  %sTracked ignored files:%s %d\n", a.ui.Yellow, a.ui.Reset, lineCount(scan.out))
+		fmt.Fprintf(a.stdout, "  %sTracked ignored files:%s %d\n", a.ui.Yellow, a.ui.Reset, len(scan.files))
 		fmt.Fprintln(a.stdout)
 		applies = append(applies, scan)
 	}
 	if len(applies) == 0 {
-		summary(0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishReport(a, "updated", "unchanged")
 	}
 	renderWarning(a, fmt.Sprintf("This operation will stop tracking ignored files in %s.", repositoryCount(len(applies))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Stop tracking ignored files for %s?", repositoryCount(len(applies))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		summary(0, unchanged, len(applies), failed)
-		return failureCode(failed)
+	changes := changesOf(applies, func(scan untrackScan) repoChange {
+		return repoChange{repo: scan.repo, detail: "untrack " + countOf(len(scan.files), "file", "files"), files: scan.files}
+	})
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Stop tracking ignored files for %s?", repositoryCount(len(applies))), nothingChanged, changes) {
+		return finishReport(a, "updated", "unchanged")
 	}
 	type untrackResult struct {
-		repo   repo
-		files  int
-		label  string
 		output string
 		err    error
 	}
@@ -96,37 +79,34 @@ func runUntrack(a *app, cmd *cobra.Command, args []string) int {
 	for _, apply := range applies {
 		r := apply.repo
 		progress.start(r.display)
-		result := untrackResult{repo: r}
-		zout, err := a.git.Stdout(a.ctx, r.dir, nil, "ls-files", "--ignored", "--cached", "--exclude-standard", "-z")
-		if err != nil {
-			result.err, result.label = err, "could not list ignored tracked files"
-		} else {
-			files := strings.Split(strings.TrimRight(zout, "\x00"), "\x00")
-			result.files = len(files)
-			for _, chunk := range chunkStrings(files, 100) {
-				rmArgs := append([]string{"rm", "--cached", "-q", "--"}, chunk...)
-				if out, err := a.git.Capture(a.ctx, r.dir, nil, rmArgs...); err != nil {
-					result.output, result.err, result.label = out, err, "could not untrack files"
-					break
-				}
+		result := untrackResult{}
+		for _, chunk := range chunkStrings(apply.files, 100) {
+			rmArgs := append([]string{"rm", "--cached", "-q", "--"}, chunk...)
+			if out, err := a.git.Capture(a.ctx, r.dir, nil, rmArgs...); err != nil {
+				result = untrackResult{output: out, err: err}
+				break
 			}
 		}
 		results = append(results, result)
 		progress.advance(r.display)
 	}
 	finishProgressBeforeOutput(progress)
-	updated := 0
-	for _, result := range results {
+	for i, result := range results {
 		if result.err != nil {
-			renderErrorBlock(a, result.repo.display+": "+result.label, outputOrError(result.output, result.err))
-			failed++
+			reportFailed(a, changes[i].repo, "could not untrack files", outputOrError(result.output, result.err))
 			continue
 		}
-		renderChanged(a, result.repo.display, "untracked "+countOf(result.files, "file", "files"))
-		updated++
+		reportChanged(a, changes[i], "untracked "+countOf(len(changes[i].files), "file", "files"))
 	}
-	summary(updated, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishReport(a, "updated", "unchanged")
+}
+
+func ignoredTrackedFiles(a *app, dir string) ([]string, error) {
+	out, err := a.git.Stdout(a.ctx, dir, nil, "ls-files", "--ignored", "--cached", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	return sortedUnique(strings.Split(out, "\x00")), nil
 }
 
 func chunkStrings(items []string, size int) [][]string {

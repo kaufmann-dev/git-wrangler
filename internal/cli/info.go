@@ -78,29 +78,17 @@ func runInfo(a *app, cmd *cobra.Command, args []string) int {
 
 func runInfoJSON(a *app, opts infoOptions) int {
 	if _, err := a.runner.LookPath("git"); err != nil {
-		return writeJSONStatus(a, map[string]any{
-			"ok":      false,
-			"summary": map[string]any{"repositories": 0, "failed": 1},
-			"error":   jsonError{Message: "'git' is required for info. Install it and make sure it is on PATH."},
-		})
+		return failJSON(a, codeMissingDependency, "'git' is required for info. Install it and make sure it is on PATH.", map[string]int{"repositories": 0, "failed": 1})
 	}
 	repos, err := opts.target.repositories(a)
 	if err != nil {
-		return writeJSONStatus(a, map[string]any{
-			"ok":      false,
-			"summary": map[string]any{"repositories": 0, "failed": 1},
-			"error":   jsonError{Message: err.Error()},
-		})
+		return failJSON(a, codeOf(err), err.Error(), map[string]int{"repositories": 0, "failed": 1})
 	}
 	fetchFailures := map[string]originRefreshResult{}
 	if !opts.fetch.noFetch {
 		fetchFailures = refreshFailuresByDir(a, refreshOrigin(a, repos))
 		if a.ctx.Err() != nil {
-			return writeJSONStatus(a, map[string]any{
-				"ok":      false,
-				"summary": map[string]any{"repositories": len(repos), "failed": len(repos)},
-				"error":   jsonError{Message: "operation cancelled"},
-			})
+			return failJSON(a, codeCancelled, "operation cancelled", map[string]int{"repositories": len(repos), "failed": len(repos)})
 		}
 	}
 	type infoJSONRepo struct {
@@ -171,11 +159,7 @@ func runInfoJSON(a *app, opts infoOptions) int {
 		return row
 	})
 	if a.ctx.Err() != nil {
-		return writeJSONStatus(a, map[string]any{
-			"ok":      false,
-			"summary": map[string]any{"repositories": len(repos), "failed": len(repos)},
-			"error":   jsonError{Message: "operation cancelled"},
-		})
+		return failJSON(a, codeCancelled, "operation cancelled", map[string]int{"repositories": len(repos), "failed": len(repos)})
 	}
 	failed := 0
 	for _, result := range results {

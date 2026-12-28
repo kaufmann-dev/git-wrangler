@@ -52,7 +52,6 @@ type coauthorScan struct {
 	branches         []dateBranchRef
 	mappings         []coauthorMessageMapping
 	skippedGenerated int
-	skipped          bool
 	err              error
 }
 
@@ -196,48 +195,37 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 	}
 
 	applies := []coauthorApply{}
-	unchanged := 0
 	skippedGenerated := 0
-	failed := 0
 	for _, scan := range scans {
 		skippedGenerated += scan.skippedGenerated
 		if scan.err != nil {
-			renderErrorBlock(a, scan.repo.display+": could not prepare coauthor rewrite", scan.err.Error())
-			failed++
+			reportFailed(a, scan.repo, "could not prepare coauthor rewrite", scan.err.Error())
 			continue
 		}
-		if scan.skipped || len(scan.mappings) == 0 {
-			unchanged++
+		if len(scan.mappings) == 0 {
+			reportUnchanged(a, 1)
 			continue
 		}
 		applies = append(applies, coauthorApply{repo: scan.repo, branches: scan.branches, mappings: scan.mappings})
 	}
 
 	if len(applies) == 0 {
-		renderMessageRewriteSummary(a, 0, 0, unchanged, 0, failed)
-		return failureCode(failed)
+		return finishMessageRewrite(a)
 	}
 
 	affected := 0
-	targets := make([]targetRow, 0, len(applies))
-	for _, apply := range applies {
+	changes := changesOf(applies, func(apply coauthorApply) repoChange {
 		affected += len(apply.mappings)
-		targets = append(targets, targetRow{name: apply.repo.display, commits: len(apply.mappings)})
-	}
+		return repoChange{repo: apply.repo, detail: "rewrite " + countOf(len(apply.mappings), "commit message", "commit messages"), commits: len(apply.mappings)}
+	})
 	renderNotice(a, "Coauthor Rewrite", coauthorPreviewRows(opts, len(applies), affected, skippedGenerated), nil)
-	if !opts.confirmation.yes {
+	if opts.confirmation.listsTargets() {
 		fmt.Fprintln(a.stderr)
-		renderTargets(a, targets)
+		renderTargets(a, changes)
 	}
 	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(applies))))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Rewrite coauthor trailers in %s?", repositoryCount(len(applies))))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-		return 1
-	}
-	if confirmation == confirmationDeclined {
-		renderDeclined(a)
-		renderMessageRewriteSummary(a, 0, 0, unchanged, len(applies), failed)
-		return failureCode(failed)
+	if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Rewrite coauthor trailers in %s?", repositoryCount(len(applies))), nothingChanged, changes) {
+		return finishMessageRewrite(a)
 	}
 
 	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Rewriting coauthors", len(applies)), func(apply coauthorApply) (string, string) {
@@ -270,40 +258,30 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 		return 1
 	}
 
-	rewritten := 0
-	updated := 0
-	for _, result := range results {
-		if result.err == nil && result.restoreErr == nil {
-			renderChanged(a, result.apply.repo.display, "rewrote "+countOf(len(result.apply.mappings), "commit message", "commit messages"))
-			rewritten += len(result.apply.mappings)
-			updated++
-			continue
+	for i, result := range results {
+		if !reportRewriteFailure(a, changes[i].repo, "could not rewrite coauthor trailers", result.output, result.err, result.restoreErr) {
+			reportChanged(a, changes[i], "rewrote "+countOf(changes[i].commits, "commit message", "commit messages"))
 		}
-		if result.err != nil {
-			renderErrorBlock(a, result.apply.repo.display+": could not rewrite coauthor trailers", outputOrError(result.output, result.err))
-		} else {
-			renderErrorBlock(a, result.apply.repo.display+": coauthor rewrite completed, but origin could not be restored", result.restoreErr.Error())
-		}
-		if result.err != nil && result.restoreErr != nil {
-			renderErrorBlock(a, result.apply.repo.display+": coauthor rewrite failed, and origin could not be restored", result.restoreErr.Error())
-		}
-		failed++
 	}
-	renderMessageRewriteSummary(a, rewritten, updated, unchanged, 0, failed)
-	return failureCode(failed)
+	return finishMessageRewrite(a)
 }
 
-func renderMessageRewriteSummary(a *app, messages, updated, unchanged, skipped, failed int) {
-	renderSummary(a,
+func finishMessageRewrite(a *app) int {
+	messages, updated := 0, 0
+	for _, row := range a.report.rows {
+		if row.Status == rowChanged {
+			messages += row.Commits
+			updated++
+		}
+	}
+	return finishReportCounts(a, "unchanged",
 		changedCount(a, plural(messages, "commit message", "commit messages")+" rewritten", messages),
-		changedCount(a, plural(updated, "repository", "repositories")+" updated", updated),
-		unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+		changedCount(a, plural(updated, "repository", "repositories")+" updated", updated))
 }
 
 func scanCoauthorMessages(a *app, r repo, opts rewriteCoauthorsOptions) coauthorScan {
 	scan := coauthorScan{repo: r}
 	if !a.git.HasHead(a.ctx, r.dir) {
-		scan.skipped = true
 		return scan
 	}
 	branches, err := localBranchRefs(a, r.dir)
@@ -312,7 +290,6 @@ func scanCoauthorMessages(a *app, r repo, opts rewriteCoauthorsOptions) coauthor
 		return scan
 	}
 	if len(branches) == 0 {
-		scan.skipped = true
 		return scan
 	}
 	scan.branches = branches
@@ -337,8 +314,10 @@ func scanCoauthorMessages(a *app, r repo, opts rewriteCoauthorsOptions) coauthor
 		}
 		scan.mappings = append(scan.mappings, coauthorMessageMapping{hash: commit.hash, message: message})
 	}
-	if len(scan.mappings) == 0 {
-		scan.skipped = true
+	if len(scan.mappings) > 0 {
+		if err := a.git.RequireNoTrackedChanges(a.ctx, r.dir); err != nil {
+			scan.err = err
+		}
 	}
 	return scan
 }

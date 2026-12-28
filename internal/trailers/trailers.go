@@ -259,6 +259,20 @@ func entryIdentity(entry Entry) (Identity, bool) {
 	return identity, err == nil
 }
 
+// Coauthors lists the valid coauthors of a commit message.
+func Coauthors(message string) []Identity {
+	identities := []Identity{}
+	for _, entry := range Parse(message).Entries {
+		if !isCoauthor(entry) {
+			continue
+		}
+		if identity, ok := entryIdentity(entry); ok {
+			identities = append(identities, identity)
+		}
+	}
+	return identities
+}
+
 // MergeGenerated appends the original valid trailer entries to a generated
 // subject/body. When removeCoauthors is set, only Co-authored-by entries are
 // omitted.

@@ -18,15 +18,15 @@ type aiSettings struct {
 func loadAISettings(a *app) (aiSettings, bool) {
 	cfg, err := config.Load()
 	if err != nil {
-		a.plainErrorf("%s", err.Error())
+		a.plainFailf(codeFailed, "%s", err.Error())
 		return aiSettings{}, false
 	}
 	if cfg.AI.BaseURL == "" {
-		a.plainErrorf("AI base URL is required. Run 'git-wrangler config set ai.base-url <url>'.")
+		a.plainFailf(codeMissingCredentials, "AI base URL is required. Run 'git-wrangler config set ai.base-url <url>'.")
 		return aiSettings{}, false
 	}
 	if cfg.AI.Model == "" {
-		a.plainErrorf("AI model is required. Run 'git-wrangler config set ai.model <model>'.")
+		a.plainFailf(codeMissingCredentials, "AI model is required. Run 'git-wrangler config set ai.model <model>'.")
 		return aiSettings{}, false
 	}
 	headers, ok := resolveAIHeaders(a, cfg)
@@ -35,11 +35,11 @@ func loadAISettings(a *app) (aiSettings, bool) {
 	}
 	apiKey := credentials.ResolveAIKey(a.creds, cfg.AI.Provider)
 	if apiKey.Err != nil {
-		a.plainErrorf("AI API key could not be read: %s", apiKey.Err.Error())
+		a.plainFailf(codeMissingCredentials, "AI API key could not be read: %s", apiKey.Err.Error())
 		return aiSettings{}, false
 	}
 	if apiKey.Value == "" && !hasAuthHeader(headers) {
-		a.plainErrorf("AI API key is required. Run 'git-wrangler config set ai.api-key' or set GIT_WRANGLER_AI_API_KEY.")
+		a.plainFailf(codeMissingCredentials, "AI API key is required. Run 'git-wrangler config set ai.api-key' or set GIT_WRANGLER_AI_API_KEY.")
 		return aiSettings{}, false
 	}
 	return aiSettings{Config: cfg, APIKey: apiKey.Value, Headers: headers}, true
@@ -50,7 +50,7 @@ func resolveAIHeaders(a *app, cfg config.Config) (map[string]string, bool) {
 	for name, value := range cfg.AI.Headers {
 		canonical, ok := config.CanonicalHeaderName(name)
 		if !ok {
-			a.plainErrorf("invalid AI header name %q.", name)
+			a.plainFailf(codeMissingCredentials, "invalid AI header name %q.", name)
 			return nil, false
 		}
 		headers[canonical] = value
@@ -58,12 +58,12 @@ func resolveAIHeaders(a *app, cfg config.Config) (map[string]string, bool) {
 	for _, name := range cfg.AI.SecretHeaders {
 		canonical, ok := config.CanonicalHeaderName(name)
 		if !ok {
-			a.plainErrorf("invalid AI header name %q.", name)
+			a.plainFailf(codeMissingCredentials, "invalid AI header name %q.", name)
 			return nil, false
 		}
 		value, err := a.creds.Get(credentials.AIHeaderAccount(cfg.AI.Provider, canonical))
 		if err != nil {
-			a.plainErrorf("AI header %s could not be read: %s", canonical, err.Error())
+			a.plainFailf(codeMissingCredentials, "AI header %s could not be read: %s", canonical, err.Error())
 			return nil, false
 		}
 		headers[canonical] = value
@@ -98,6 +98,6 @@ func preflightAI(a *app, settings aiSettings, timeout time.Duration) bool {
 	if err == nil {
 		return true
 	}
-	a.plainErrorf("AI API validation failed: %s", err.Error())
+	a.plainFailf(codeFailed, "AI API validation failed: %s", err.Error())
 	return false
 }

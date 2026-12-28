@@ -43,13 +43,15 @@ func refreshOriginForRewriteOptions(a *app, opts fetchOptions, repos []repo) boo
 		if result.err == nil {
 			continue
 		}
-		renderRemoteGitFailure(a, result.repo, "fetch", result.out, result.err)
+		reportRemoteGitFailure(a, result.repo, "fetch", result.out, result.err)
 		failed++
 	}
 	if failed == 0 {
 		return true
 	}
 	renderSummary(a, summaryCount{label: "fetch failed", value: failed, color: a.ui.Red})
-	renderWarning(a, "Use --no-fetch only when local remote-tracking refs are acceptable.")
+	message := "fetching origin failed, so nothing was changed. Use --no-fetch only when local remote-tracking refs are acceptable."
+	renderStatusLine(a, a.stderr, statusWarn, message, "")
+	a.report.stop(codeFailed, message)
 	return false
 }

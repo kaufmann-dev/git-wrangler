@@ -81,25 +81,21 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	updated, upToDate, failed := 0, 0, 0
 	for _, result := range results {
 		switch {
 		case result.err != nil:
-			renderRemoteGitFailure(a, result.repo, "pull", result.out, result.err)
-			failed++
+			reportRemoteGitFailure(a, result.repo, "pull", result.out, result.err)
 		case result.changed:
 			detail := "updated"
 			if result.commits > 0 {
 				detail = "pulled " + countOf(result.commits, "commit", "commits")
 			}
-			renderChanged(a, result.repo.display, detail)
-			updated++
+			reportChanged(a, repoChange{repo: result.repo, commits: result.commits}, detail)
 		default:
-			upToDate++
+			reportUnchanged(a, 1)
 		}
 	}
-	renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "up to date", upToDate), failedCount(a, failed))
-	return failureCode(failed)
+	return finishReport(a, "updated", "up to date")
 }
 
 func headCommit(a *app, dir string) string {
@@ -155,22 +151,18 @@ func runFetch(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	updated, upToDate, failed := 0, 0, 0
 	for _, result := range results {
 		refs := strings.Count(result.out, " -> ")
 		switch {
 		case result.err != nil:
-			renderRemoteGitFailure(a, result.repo, "fetch", result.out, result.err)
-			failed++
+			reportRemoteGitFailure(a, result.repo, "fetch", result.out, result.err)
 		case refs > 0:
-			renderChanged(a, result.repo.display, countOf(refs, "ref", "refs")+" updated")
-			updated++
+			reportChanged(a, repoChange{repo: result.repo}, countOf(refs, "ref", "refs")+" updated")
 		default:
-			upToDate++
+			reportUnchanged(a, 1)
 		}
 	}
-	renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "up to date", upToDate), failedCount(a, failed))
-	return failureCode(failed)
+	return finishReport(a, "updated", "up to date")
 }
 
 func runPush(a *app, cmd *cobra.Command, args []string) int {
@@ -186,73 +178,81 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 	if len(repos) == 0 {
 		return code
 	}
-	summary := func(pushed, upToDate, skipped, failed int) {
-		renderSummary(a, changedCount(a, "pushed", pushed), unchangedCount(a, "up to date", upToDate), skippedCount(a, skipped), failedCount(a, failed))
-	}
-	if opts.forceUnsafe && !opts.confirmation.yes {
-		renderTargets(a, repositoryTargets(repos))
-	}
-	if opts.forceUnsafe {
-		confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Raw force push %s with --force?", repositoryCount(len(repos))))
-		if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
-			return 1
+	dryRun := opts.confirmation.dryRun
+	if opts.forceUnsafe && !dryRun {
+		changes := changesOf(repos, func(r repo) repoChange { return repoChange{repo: r, detail: "force-push the current branch"} })
+		if opts.confirmation.listsTargets() {
+			renderTargets(a, changes)
 		}
-		if confirmation == confirmationDeclined {
-			renderDeclined(a)
-			summary(0, 0, len(repos), 0)
-			return 0
+		if !confirmChanges(a, opts.confirmation, fmt.Sprintf("Raw force push %s with --force?", repositoryCount(len(repos))), nothingChanged, changes) {
+			return finishReport(a, "pushed", "up to date")
 		}
 	}
-	pushArgs := []string{"push", "--porcelain", "origin", "HEAD"}
+	pushArgs := []string{"push", "--porcelain"}
 	workers := remoteWorkerLimit
 	switch {
 	case opts.force:
 		// Rewrites fetch first, so the lease alone would accept overwriting
 		// remote commits that the branch never contained.
-		pushArgs = []string{"push", "--porcelain", "--force-with-lease", "--force-if-includes", "origin", "HEAD"}
+		pushArgs = append(pushArgs, "--force-with-lease", "--force-if-includes")
 	case opts.forceUnsafe:
-		pushArgs = []string{"push", "--porcelain", "--force", "origin", "HEAD"}
+		pushArgs = append(pushArgs, "--force")
 		workers = 1
 	}
+	if dryRun {
+		pushArgs = append(pushArgs, "--dry-run")
+	}
+	pushArgs = append(pushArgs, "origin", "HEAD")
 	results := parallelReposWithWorkersProgress(a.ctx, repos, workers, newProgress(a, "Pushing repositories", len(repos)), func(r repo) pushResult {
 		out, err := captureRemoteGit(a, r.dir, pushArgs...)
 		result := pushResult{repo: r, out: out, err: err}
 		if err == nil {
-			result.detail, result.upToDate = describePush(a, r.dir, out)
+			result.pushDescription = describePush(a, r.dir, out)
 		}
 		return result
 	})
 	if interrupted(a) {
 		return 1
 	}
-	pushed, upToDate, failed := 0, 0, 0
 	for _, result := range results {
+		change := repoChange{repo: result.repo, commits: result.commits}
 		switch {
 		case result.err != nil:
-			renderRemoteGitFailure(a, result.repo, "push", readablePushOutput(result.out), result.err)
-			failed++
+			reportRemoteGitFailure(a, result.repo, "push", readablePushOutput(result.out), result.err)
 		case result.upToDate:
-			upToDate++
+			reportUnchanged(a, 1)
+		case dryRun:
+			change.detail = "would " + strings.TrimSpace(result.verb+" "+result.target)
+			reportPlanned(a, change)
 		default:
-			renderChanged(a, result.repo.display, result.detail)
-			pushed++
+			reportChanged(a, change, strings.TrimSpace(result.verb+"ed "+result.target))
 		}
 	}
-	summary(pushed, upToDate, 0, failed)
-	return failureCode(failed)
+	if dryRun {
+		renderDryRun(a, nothingChanged)
+	}
+	return finishReport(a, "pushed", "up to date")
 }
 
 type pushResult struct {
-	repo     repo
-	out      string
-	err      error
-	detail   string
+	repo repo
+	out  string
+	err  error
+	pushDescription
+}
+
+// pushDescription holds the infinitive verb, so that a dry run can say what
+// would happen.
+type pushDescription struct {
+	verb     string
+	target   string
+	commits  int
 	upToDate bool
 }
 
 // describePush reads the ref line of git push --porcelain:
 // "<flag>\t<from>:<to>\t<summary>".
-func describePush(a *app, dir, output string) (detail string, upToDate bool) {
+func describePush(a *app, dir, output string) pushDescription {
 	for _, line := range splitLines(output) {
 		fields := strings.SplitN(line, "\t", 3)
 		if len(fields) != 3 || len(fields[0]) != 1 {
@@ -265,18 +265,18 @@ func describePush(a *app, dir, output string) (detail string, upToDate bool) {
 		branch := strings.TrimPrefix(ref, "refs/heads/")
 		switch fields[0] {
 		case "=":
-			return "", true
+			return pushDescription{upToDate: true}
 		case "*":
-			return "pushed new branch " + branch, false
+			return pushDescription{verb: "push", target: "new branch " + branch}
 		case "+":
-			return "force-pushed " + branch, false
+			return pushDescription{verb: "force-push", target: branch}
 		}
 		if commits := rangeCommitCount(a, dir, fields[2]); commits > 0 {
-			return fmt.Sprintf("pushed %s to %s", countOf(commits, "commit", "commits"), branch), false
+			return pushDescription{verb: "push", target: countOf(commits, "commit", "commits") + " to " + branch, commits: commits}
 		}
-		return "pushed to " + branch, false
+		return pushDescription{verb: "push", target: "to " + branch}
 	}
-	return "pushed", false
+	return pushDescription{verb: "push"}
 }
 
 // readablePushOutput drops the machine-readable parts of a failed porcelain push.

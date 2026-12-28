@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -35,6 +34,8 @@ type app struct {
 	creds        credentials.Store
 	auth         auth.GitHubAuthenticator
 	json         bool
+	document     io.Writer // receives the JSON document in JSON mode
+	report       *report
 	promptFailed bool
 	cancelOnce   sync.Once
 	sshSlots     chan struct{}
@@ -98,6 +99,7 @@ func newApp(ctx context.Context, runner run.Runner, stdin io.Reader, stdout, std
 		creds:  credentials.NewKeyringStore(),
 		auth:   auth.NewGitHubDeviceAuthenticator(),
 
+		report:   &report{},
 		sshSlots: make(chan struct{}, sshConnectionLimit),
 	}
 	a.prompts = newPromptSession(appCtx, cancel, stdin, stderr)
@@ -119,11 +121,32 @@ func execute(ctx context.Context, runner run.Runner, args []string, stdin io.Rea
 			if errors.Is(err, errPromptCancelled) {
 				return err
 			}
+			if jsonRequested(args) {
+				if !a.json {
+					a.startJSON()
+				}
+				a.report.stop(codeInvalidUsage, err.Error())
+				a.writeReport(1)
+				return err
+			}
 			fmt.Fprintf(stderr, "Error: %s\n", err)
 		}
 		return err
 	}
 	return nil
+}
+
+// jsonRequested finds --json in arguments that Cobra could not parse.
+func jsonRequested(args []string) bool {
+	for _, arg := range args {
+		switch arg {
+		case "--json", "--json=true":
+			return true
+		case "--":
+			return false
+		}
+	}
+	return false
 }
 
 func newRootCommand(a *app) *cobra.Command {
@@ -173,27 +196,6 @@ func printRootBanner(a *app) {
 		fmt.Fprintf(a.stdout, "%s%s%s%s\n", a.ui.Bold, color, line, a.ui.Reset)
 	}
 	fmt.Fprintln(a.stdout)
-}
-
-type jsonError struct {
-	Message string `json:"message"`
-}
-
-func writeJSON(a *app, payload any) int {
-	enc := json.NewEncoder(a.stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(payload); err != nil {
-		fmt.Fprintf(a.stderr, "Error: %s\n", err)
-		return 1
-	}
-	return 0
-}
-
-func writeJSONStatus(a *app, payload any) int {
-	if errCode := writeJSON(a, payload); errCode != 0 {
-		return errCode
-	}
-	return 1
 }
 
 func commandExitError(a *app, code int) error {

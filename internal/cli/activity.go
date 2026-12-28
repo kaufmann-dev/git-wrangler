@@ -75,14 +75,12 @@ func runActivityForRepos(a *app, repos []repo, opts activityOptions) int {
 
 	days := map[activityDay]int{}
 	seen := map[string]struct{}{}
-	failed := 0
 	for _, result := range results {
 		if result.defaultFallback {
 			renderWarning(a, fmt.Sprintf("%s: origin/HEAD unavailable; using current HEAD", result.repo.display))
 		}
 		if result.err != nil {
-			renderErrorBlock(a, fmt.Sprintf("%s: could not scan activity", result.repo.display), result.err.Error())
-			failed++
+			reportFailed(a, result.repo, "could not scan activity", result.err.Error())
 			continue
 		}
 		for hash, day := range result.commits {
@@ -94,22 +92,22 @@ func runActivityForRepos(a *app, repos []repo, opts activityOptions) int {
 		}
 	}
 
+	failed := a.report.count(rowFailed)
+	if a.json {
+		a.report.summary = map[string]int{"commits": len(seen), "repositories": len(repos), "failed": failed}
+		a.report.extra = map[string]any{"days": days}
+		return failureCode(failed)
+	}
 	if len(days) == 0 && opts.year == 0 {
 		fmt.Fprintln(a.stdout, "No activity found.")
 		fmt.Fprintln(a.stdout)
 		renderActivitySummary(a, 0, len(repos), failed)
-		if failed > 0 {
-			return 1
-		}
-		return 0
+		return failureCode(failed)
 	}
 	renderActivity(a, days, opts.year, opts.all, opts.users, opts.globalScale)
 	fmt.Fprintln(a.stdout)
 	renderActivitySummary(a, len(seen), len(repos), failed)
-	if failed > 0 {
-		return 1
-	}
-	return 0
+	return failureCode(failed)
 }
 
 func collectActivity(a *app, r repo, opts activityOptions) activityResult {
