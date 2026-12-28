@@ -244,11 +244,6 @@ func TestJSONFailuresHaveCodes(t *testing.T) {
 		}
 	}
 
-	// A problem in one repository is a row, not an error of the command.
-	doc := runJSONForTest(t, "rewrite-coauthors", "remove", "--all", "--repo", clone, "--dry-run")
-	if doc.OK || doc.Error != nil || doc.Summary["failed"] != 1 || doc.Repositories[0].Status != rowFailed || !strings.Contains(doc.Repositories[0].Error.Message, "commit or stash them first") {
-		t.Fatalf("dirty repository = %+v", doc)
-	}
 	runGitForTest(t, clone, "remote", "set-url", "origin", filepath.Join(clone, "missing"))
 	for _, command := range []string{"fetch", "pull", "push"} {
 		doc := runJSONForTest(t, command, "--repo", clone)
@@ -258,9 +253,19 @@ func TestJSONFailuresHaveCodes(t *testing.T) {
 	}
 }
 
+func TestJSONReportsDirtyRepositoryAsRow(t *testing.T) {
+	requireGitFilterRepoForTest(t)
+	clone, _ := jsonRepositoryForTest(t, true)
+	// A problem in one repository is a row, not an error of the command.
+	doc := runJSONForTest(t, "rewrite-coauthors", "remove", "--all", "--repo", clone, "--dry-run")
+	if doc.OK || doc.Error != nil || doc.Summary["failed"] != 1 || doc.Repositories[0].Status != rowFailed || !strings.Contains(doc.Repositories[0].Error.Message, "commit or stash them first") {
+		t.Fatalf("dirty repository = %+v", doc)
+	}
+}
+
 func TestJSONWithoutRepositories(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"fetch"}, {"push"}, {"log"}, {"untrack"}, {"rewrite-coauthors", "remove", "--all"}} {
+	for _, args := range [][]string{{"fetch"}, {"push"}, {"log"}, {"untrack"}, {"rollback-rewrites"}} {
 		doc := runJSONForTest(t, args...)
 		if !doc.OK || len(doc.Warnings) != 1 || doc.Repositories == nil {
 			t.Fatalf("%v = %+v", args, doc)
