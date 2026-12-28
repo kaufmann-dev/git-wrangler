@@ -14,6 +14,16 @@ func gitMutationWorkerCount(repoCount int) int {
 	return cappedWorkerCount(repoCount, 4)
 }
 
+// Remote work waits for the network rather than the CPU, so its worker counts do
+// not depend on the number of cores.
+const (
+	remoteWorkerLimit = 32
+	cloneWorkerLimit  = 8
+	// SSH servers start refusing connections when more than 10 are still
+	// logging in (the MaxStartups default of OpenSSH).
+	sshConnectionLimit = 8
+)
+
 func cappedWorkerCount(repoCount, cap int) int {
 	workers := runtime.NumCPU()
 	if workers > cap {
@@ -38,6 +48,10 @@ func parallelReposProgress[T any](ctx context.Context, repos []repo, progress *p
 
 func parallelGitMutationsProgress[T any](ctx context.Context, repos []repo, progress *progress, mutate func(repo) T) []T {
 	return parallelReposWithWorkersProgress(ctx, repos, gitMutationWorkerCount(len(repos)), progress, mutate)
+}
+
+func parallelRemoteProgress[T any](ctx context.Context, repos []repo, progress *progress, contact func(repo) T) []T {
+	return parallelReposWithWorkersProgress(ctx, repos, remoteWorkerLimit, progress, contact)
 }
 
 func parallelReposWithWorkers[T any](ctx context.Context, repos []repo, workers int, inspect func(repo) T) []T {

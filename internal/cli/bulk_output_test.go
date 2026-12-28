@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -516,56 +517,53 @@ func TestReviewRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 	}
 }
 
-func TestCloneRunsGitHubCloneSerially(t *testing.T) {
+func TestCloneRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	root := t.TempDir()
-	t.Chdir(root)
+	t.Chdir(t.TempDir())
+	names := []string{}
+	for i := range cloneWorkerLimit + 4 {
+		names = append(names, fmt.Sprintf("owner/repo-%02d", i))
+	}
 
 	var mu sync.Mutex
-	activeClones := 0
-	maxActiveClones := 0
+	active, maxActive := 0, 0
 	runner := fakeRunner{
 		lookPath: func(name string) (string, error) {
-			if name == "git" || name == "gh" {
-				return "/usr/bin/" + name, nil
-			}
-			return "", errors.New("unexpected command")
+			return "/usr/bin/" + name, nil
 		},
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name != "gh" {
-				return "", "", errors.New("unexpected command")
-			}
 			joined := strings.Join(args, " ")
-			switch joined {
-			case "repo list user --visibility public --limit 1":
-				return "owner/a\n", "", nil
-			case "repo list user --visibility public --limit 2":
-				return "owner/a\nowner/b\n", "", nil
-			case "repo clone owner/a clones/a", "repo clone owner/b clones/b":
-				mu.Lock()
-				activeClones++
-				if activeClones > maxActiveClones {
-					maxActiveClones = activeClones
-				}
-				mu.Unlock()
-				time.Sleep(25 * time.Millisecond)
-				mu.Lock()
-				activeClones--
-				mu.Unlock()
-				return "cloned\n", "", nil
-			default:
-				return "", "", errors.New("unexpected gh args: " + joined)
+			if strings.HasPrefix(joined, "repo list user ") {
+				return strings.Join(names, "\tdescription\n") + "\tdescription\n", "", nil
 			}
+			if name != "gh" || !strings.HasPrefix(joined, "repo clone owner/repo-") {
+				return "", "", errors.New("unexpected command: " + joined)
+			}
+			mu.Lock()
+			active++
+			maxActive = max(maxActive, active)
+			mu.Unlock()
+			time.Sleep(25 * time.Millisecond)
+			mu.Lock()
+			active--
+			mu.Unlock()
+			return "cloned\n", "", nil
 		},
 	}
 
 	var stdout, stderr bytes.Buffer
-	if err := ExecuteWithRunner(context.Background(), runner, []string{"clone", "--user", "user", "--visibility", "public", "--limit", "2", "--into", "clones"}, strings.NewReader(""), &stdout, &stderr); err != nil {
+	if err := ExecuteWithRunner(context.Background(), runner, []string{"clone", "--user", "user", "--visibility", "public", "--into", "clones"}, strings.NewReader(""), &stdout, &stderr); err != nil {
 		t.Fatalf("clone returned error: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
-	if maxActiveClones != 1 {
-		t.Fatalf("clone operations overlapped; max active = %d", maxActiveClones)
+	if maxActive < 2 || maxActive > cloneWorkerLimit {
+		t.Fatalf("clones at once = %d, want 2..%d", maxActive, cloneWorkerLimit)
+	}
+	lines := splitLines(stdout.String())
+	for i, name := range names {
+		if want := "OK " + strings.TrimPrefix(name, "owner/") + ": cloned into "; !strings.HasPrefix(lines[i], want) {
+			t.Fatalf("line %d = %q, want prefix %q", i, lines[i], want)
+		}
 	}
 }
 

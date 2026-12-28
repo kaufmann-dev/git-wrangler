@@ -103,22 +103,17 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 		renderErrorBlock(a, "could not list repositories", err.Error())
 		return 1
 	}
-	results := []cloneResult{}
-	progress := newProgress(a, "Cloning repositories", lineCount(reposOut))
+	names := []string{}
 	for _, line := range splitLines(reposOut) {
-		fields := strings.Split(line, "\t")
-		if len(fields) == 0 || fields[0] == "" {
-			continue
+		if name, _, _ := strings.Cut(line, "\t"); name != "" {
+			names = append(names, name)
 		}
-		if a.ctx.Err() != nil {
-			break
-		}
-		progress.start(fields[0])
-		result := cloneRepository(a, ghEnv, fields[0], opts.into)
-		progress.advance(fields[0])
-		results = append(results, result)
 	}
-	finishProgressBeforeOutput(progress)
+	results := parallelItemsWithWorkersProgress(a.ctx, names, cloneWorkerLimit, newProgress(a, "Cloning repositories", len(names)), func(name string) (string, string) {
+		return name, name
+	}, func(name string) cloneResult {
+		return cloneRepository(a, ghEnv, name, opts.into)
+	})
 	if interrupted(a) {
 		return 1
 	}

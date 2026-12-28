@@ -7,8 +7,8 @@ type originRefreshResult struct {
 }
 
 func refreshOrigin(a *app, repos []repo) []originRefreshResult {
-	return parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Fetching repositories", len(repos)), func(r repo) originRefreshResult {
-		out, err := captureRemoteGitWithRetry(a, r.dir, nil, "fetch", "--prune", "origin")
+	return parallelRemoteProgress(a.ctx, repos, newProgress(a, "Fetching repositories", len(repos)), func(r repo) originRefreshResult {
+		out, err := captureRemoteGitWithRetry(a, r.dir, "fetch", "--prune", "origin")
 		return originRefreshResult{repo: r, out: out, err: err}
 	})
 }

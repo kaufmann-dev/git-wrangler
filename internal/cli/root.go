@@ -37,6 +37,7 @@ type app struct {
 	json         bool
 	promptFailed bool
 	cancelOnce   sync.Once
+	sshSlots     chan struct{}
 }
 
 type repo struct {
@@ -96,6 +97,8 @@ func newApp(ctx context.Context, runner run.Runner, stdin io.Reader, stdout, std
 		gh:     githubcli.New(runner),
 		creds:  credentials.NewKeyringStore(),
 		auth:   auth.NewGitHubDeviceAuthenticator(),
+
+		sshSlots: make(chan struct{}, sshConnectionLimit),
 	}
 	a.prompts = newPromptSession(appCtx, cancel, stdin, stderr)
 	return a

@@ -159,7 +159,7 @@ Detect changes from Git state, not from its wording: `pull` compares HEAD before
 
 ### `clone`
 
-Show GitHub auth source once when auth is used. When secure credential storage is unavailable, hide backend errors and direct authenticated cloning to `GIT_WRANGLER_GITHUB_TOKEN`; public cloning continues without auth. Clone sequentially. Empty repository listings are successful no-ops with a zero summary. Print an `OK` line per clone, count directories that already exist, and print failures.
+Show GitHub auth source once when auth is used. When secure credential storage is unavailable, hide backend errors and direct authenticated cloning to `GIT_WRANGLER_GITHUB_TOKEN`; public cloning continues without auth. Clone up to eight repositories at once, and report them in listing order. Empty repository listings are successful no-ops with a zero summary. Print an `OK` line per clone, count directories that already exist, and print failures.
 
 ### `commit`
 

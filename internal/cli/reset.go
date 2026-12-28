@@ -28,97 +28,34 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	if len(repos) == 0 {
 		return code
 	}
-	type resetApply struct {
-		repo   repo
-		branch string
-		ahead  string
-		behind string
-		dirty  bool
-	}
-	type resetSkip struct {
-		repo   string
-		reason string
-	}
-	type resetFailure struct {
-		subject string
-		output  string
-	}
 	summary := func(reset, upToDate, skipped, failed int) {
 		renderSummary(a, changedCount(a, "reset", reset), unchangedCount(a, "up to date", upToDate), skippedCount(a, skipped), failedCount(a, failed))
 	}
-	upToDate := 0
-	applies := []resetApply{}
-	skips := []resetSkip{}
-	failures := []resetFailure{}
-	progress := newProgress(a, "Preparing resets", len(repos))
-	for _, r := range repos {
-		if a.ctx.Err() != nil {
-			break
-		}
-		progress.start(r.display)
-		branchOut, err := a.git.CurrentBranch(a.ctx, r.dir)
-		if err != nil {
-			failures = append(failures, resetFailure{subject: r.display + ": could not determine current branch", output: err.Error()})
-			progress.advance(r.display)
-			continue
-		}
-		branch := strings.TrimSpace(branchOut)
-		if branch == "HEAD" {
-			skips = append(skips, resetSkip{repo: r.display, reason: "detached HEAD"})
-			progress.advance(r.display)
-			continue
-		}
-		if out, err := captureRemoteGitWithRetry(a, r.dir, nil, "fetch", "--prune", "origin"); err != nil {
-			failures = append(failures, resetFailure{subject: r.display + ": fetch failed", output: outputOrError(out, err)})
-			progress.advance(r.display)
-			continue
-		}
-		if !a.git.VerifyRef(a.ctx, r.dir, "origin/"+branch) {
-			skips = append(skips, resetSkip{repo: r.display, reason: "branch '" + branch + "' has no remote counterpart"})
-			progress.advance(r.display)
-			continue
-		}
-		ahead, err := a.git.Stdout(a.ctx, r.dir, nil, "rev-list", "--count", "origin/"+branch+".."+branch)
-		if err != nil {
-			failures = append(failures, resetFailure{subject: r.display + ": could not calculate ahead count", output: err.Error()})
-			progress.advance(r.display)
-			continue
-		}
-		behind, err := a.git.Stdout(a.ctx, r.dir, nil, "rev-list", "--count", branch+"..origin/"+branch)
-		if err != nil {
-			failures = append(failures, resetFailure{subject: r.display + ": could not calculate behind count", output: err.Error()})
-			progress.advance(r.display)
-			continue
-		}
-		ahead = strings.TrimSpace(ahead)
-		behind = strings.TrimSpace(behind)
-		if ahead == "0" && behind == "0" {
-			upToDate++
-			progress.advance(r.display)
-			continue
-		}
-		dirty, err := a.git.StatusPorcelain(a.ctx, r.dir)
-		if err != nil {
-			failures = append(failures, resetFailure{subject: r.display + ": could not inspect working tree", output: err.Error()})
-			progress.advance(r.display)
-			continue
-		}
-		applies = append(applies, resetApply{repo: r, branch: branch, ahead: ahead, behind: behind, dirty: strings.TrimSpace(dirty) != ""})
-		progress.advance(r.display)
-	}
-	finishProgressBeforeOutput(progress)
+	scans := parallelRemoteProgress(a.ctx, repos, newProgress(a, "Preparing resets", len(repos)), func(r repo) resetScan {
+		return scanReset(a, r)
+	})
 	if interrupted(a) {
 		return 1
 	}
-	for _, failure := range failures {
-		renderErrorBlock(a, failure.subject, failure.output)
-	}
-	for _, skip := range skips {
-		renderStatusLine(a, a.stdout, statusSkip, skip.repo, skip.reason)
+	applies := []resetScan{}
+	upToDate, skipped, failed := 0, 0, 0
+	for _, scan := range scans {
+		switch {
+		case scan.failure != "":
+			renderErrorBlock(a, scan.repo.display+": "+scan.failure, scan.detail)
+			failed++
+		case scan.skipReason != "":
+			renderStatusLine(a, a.stdout, statusSkip, scan.repo.display, scan.skipReason)
+			skipped++
+		case scan.ahead == "0" && scan.behind == "0":
+			upToDate++
+		default:
+			applies = append(applies, scan)
+		}
 	}
 	if len(applies) == 0 {
-		summary(0, upToDate, len(skips), len(failures))
-		return failureCode(len(failures))
+		summary(0, upToDate, skipped, failed)
+		return failureCode(failed)
 	}
 	tableRows := make([][]string, 0, len(applies))
 	for _, apply := range applies {
@@ -137,29 +74,26 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	}
 	if confirmation == confirmationDeclined {
 		renderDeclined(a)
-		summary(0, upToDate, len(skips)+len(applies), len(failures))
-		return failureCode(len(failures))
+		summary(0, upToDate, skipped+len(applies), failed)
+		return failureCode(failed)
 	}
 	type resetResult struct {
-		apply resetApply
-		out   string
-		err   error
+		scan resetScan
+		out  string
+		err  error
 	}
-	results := make([]resetResult, 0, len(applies))
-	applyProgress := newProgress(a, "Resetting repositories", len(applies))
-	for _, apply := range applies {
-		applyProgress.start(apply.repo.display)
-		out, err := a.git.Capture(a.ctx, apply.repo.dir, nil, "reset", "--hard", "origin/"+apply.branch)
-		results = append(results, resetResult{apply: apply, out: out, err: err})
-		applyProgress.advance(apply.repo.display)
-	}
-	finishProgressBeforeOutput(applyProgress)
+	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Resetting repositories", len(applies)), func(scan resetScan) (string, string) {
+		return scan.repo.display, scan.repo.display
+	}, func(scan resetScan) resetResult {
+		out, err := a.git.Capture(a.ctx, scan.repo.dir, nil, "reset", "--hard", "origin/"+scan.branch)
+		return resetResult{scan: scan, out: out, err: err}
+	})
 	if interrupted(a) {
 		return 1
 	}
-	reset, failed := 0, len(failures)
+	reset := 0
 	for _, result := range results {
-		name, branch := result.apply.repo.display, result.apply.branch
+		name, branch := result.scan.repo.display, result.scan.branch
 		if result.err != nil {
 			renderErrorBlock(a, name+": reset failed", outputOrError(result.out, result.err))
 			failed++
@@ -168,6 +102,55 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 		renderChanged(a, name, fmt.Sprintf("reset %s to origin/%s", branch, branch))
 		reset++
 	}
-	summary(reset, upToDate, len(skips), failed)
+	summary(reset, upToDate, skipped, failed)
 	return failureCode(failed)
+}
+
+type resetScan struct {
+	repo       repo
+	branch     string
+	ahead      string
+	behind     string
+	dirty      bool
+	skipReason string
+	failure    string
+	detail     string
+}
+
+func scanReset(a *app, r repo) resetScan {
+	fail := func(failure, detail string) resetScan {
+		return resetScan{repo: r, failure: failure, detail: detail}
+	}
+	branchOut, err := a.git.CurrentBranch(a.ctx, r.dir)
+	if err != nil {
+		return fail("could not determine current branch", err.Error())
+	}
+	branch := strings.TrimSpace(branchOut)
+	if branch == "HEAD" {
+		return resetScan{repo: r, skipReason: "detached HEAD"}
+	}
+	if out, err := captureRemoteGitWithRetry(a, r.dir, "fetch", "--prune", "origin"); err != nil {
+		return fail("fetch failed", outputOrError(out, err))
+	}
+	if !a.git.VerifyRef(a.ctx, r.dir, "origin/"+branch) {
+		return resetScan{repo: r, skipReason: "branch '" + branch + "' has no remote counterpart"}
+	}
+	ahead, err := a.git.Stdout(a.ctx, r.dir, nil, "rev-list", "--count", "origin/"+branch+".."+branch)
+	if err != nil {
+		return fail("could not calculate ahead count", err.Error())
+	}
+	behind, err := a.git.Stdout(a.ctx, r.dir, nil, "rev-list", "--count", branch+"..origin/"+branch)
+	if err != nil {
+		return fail("could not calculate behind count", err.Error())
+	}
+	scan := resetScan{repo: r, branch: branch, ahead: strings.TrimSpace(ahead), behind: strings.TrimSpace(behind)}
+	if scan.ahead == "0" && scan.behind == "0" {
+		return scan
+	}
+	dirty, err := a.git.StatusPorcelain(a.ctx, r.dir)
+	if err != nil {
+		return fail("could not inspect working tree", err.Error())
+	}
+	scan.dirty = strings.TrimSpace(dirty) != ""
+	return scan
 }

@@ -64,7 +64,7 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 		changed bool
 		commits int
 	}
-	results := parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Pulling repositories", len(repos)), func(r repo) pullResult {
+	results := parallelRemoteProgress(a.ctx, repos, newProgress(a, "Pulling repositories", len(repos)), func(r repo) pullResult {
 		pullArgs := []string{"pull"}
 		if opts.rebase {
 			pullArgs = append(pullArgs, "--rebase")
@@ -72,7 +72,7 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 		// Git words "nothing to pull" differently for merges and rebases, so
 		// compare HEAD instead of reading its message.
 		before := headCommit(a, r.dir)
-		out, err := a.git.CaptureRemote(a.ctx, r.dir, nil, pullArgs...)
+		out, err := captureRemoteGit(a, r.dir, pullArgs...)
 		if err != nil || headCommit(a, r.dir) == before {
 			return pullResult{repo: r, out: out, err: err}
 		}
@@ -144,12 +144,12 @@ func runFetch(a *app, cmd *cobra.Command, args []string) int {
 		out  string
 		err  error
 	}
-	results := parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Fetching repositories", len(repos)), func(r repo) fetchResult {
+	results := parallelRemoteProgress(a.ctx, repos, newProgress(a, "Fetching repositories", len(repos)), func(r repo) fetchResult {
 		fetchArgs := []string{"fetch", "origin"}
 		if opts.prune {
 			fetchArgs = []string{"fetch", "--prune", "origin"}
 		}
-		out, err := captureRemoteGitWithRetry(a, r.dir, nil, fetchArgs...)
+		out, err := captureRemoteGitWithRetry(a, r.dir, fetchArgs...)
 		return fetchResult{repo: r, out: out, err: err}
 	})
 	if interrupted(a) {
@@ -204,7 +204,7 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 		}
 	}
 	pushArgs := []string{"push", "--porcelain", "origin", "HEAD"}
-	workers := gitMutationWorkerCount(len(repos))
+	workers := remoteWorkerLimit
 	switch {
 	case opts.force:
 		pushArgs = []string{"push", "--porcelain", "--force-with-lease", "origin", "HEAD"}
@@ -213,7 +213,7 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 		workers = 1
 	}
 	results := parallelReposWithWorkersProgress(a.ctx, repos, workers, newProgress(a, "Pushing repositories", len(repos)), func(r repo) pushResult {
-		out, err := a.git.CaptureRemote(a.ctx, r.dir, nil, pushArgs...)
+		out, err := captureRemoteGit(a, r.dir, pushArgs...)
 		result := pushResult{repo: r, out: out, err: err}
 		if err == nil {
 			result.detail, result.upToDate = describePush(a, r.dir, out)

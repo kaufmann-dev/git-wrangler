@@ -5,11 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/kaufmann-dev/git-wrangler/internal/config"
 	"github.com/kaufmann-dev/git-wrangler/internal/run"
@@ -34,6 +39,9 @@ func TestRemoteAwareCommandsFetchOriginBeforeInspection(t *testing.T) {
 				lookPath: fakeGitLookPath,
 				run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 					joined := strings.Join(args, " ")
+					if joined == "remote get-url origin" {
+						return "https://example.test/repo.git\n", "", nil
+					}
 					commands = append(commands, joined)
 					return remoteAwareCommandOutput(joined)
 				},
@@ -187,6 +195,9 @@ func TestRemoveSecretsFetchFailureStopsBeforeScan(t *testing.T) {
 		lookPath: fakeGitAndFilterRepoLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 			joined := name + " " + strings.Join(args, " ")
+			if joined == "git remote get-url origin" {
+				return "https://example.test/repo.git\n", "", nil
+			}
 			if joined == "git fetch --prune origin" {
 				return "", "offline", errors.New("fetch failed")
 			}
@@ -228,6 +239,9 @@ func TestRewriteCommitsFetchFailureStopsBeforeAIGeneration(t *testing.T) {
 		lookPath: fakeGitAndFilterRepoLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 			joined := name + " " + strings.Join(args, " ")
+			if joined == "git remote get-url origin" {
+				return "https://example.test/repo.git\n", "", nil
+			}
 			if joined == "git fetch --prune origin" {
 				return "", "offline", errors.New("fetch failed")
 			}
@@ -256,6 +270,9 @@ func TestRewriteCoauthorsFetchFailureStopsBeforeScan(t *testing.T) {
 		lookPath: fakeGitAndFilterRepoLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 			joined := name + " " + strings.Join(args, " ")
+			if joined == "git remote get-url origin" {
+				return "https://example.test/repo.git\n", "", nil
+			}
 			if joined == "git fetch --prune origin" {
 				return "", "offline", errors.New("fetch failed")
 			}
@@ -293,6 +310,9 @@ func TestRewriteDatesFetchFailureStopsBeforePlanning(t *testing.T) {
 				lookPath: fakeGitAndFilterRepoLookPath,
 				run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
 					joined := name + " " + strings.Join(args, " ")
+					if joined == "git remote get-url origin" {
+						return "https://example.test/repo.git\n", "", nil
+					}
 					if joined == "git fetch --prune origin" {
 						return "", "offline", errors.New("fetch failed")
 					}
@@ -397,4 +417,106 @@ func fakeGitAndFilterRepoLookPath(name string) (string, error) {
 		return "/usr/bin/" + name, nil
 	}
 	return "", errors.New("unexpected command")
+}
+
+func TestRemoteWorkRunsManyHTTPButFewSSHConnectionsAtOnce(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	for _, tc := range []struct {
+		name, url string
+		want      int
+	}{
+		{name: "https", url: "https://example.test/repo.git", want: remoteWorkerLimit},
+		{name: "ssh", url: "ssh://git@example.test/repo.git", want: sshConnectionLimit},
+		{name: "scp-like ssh", url: "git@example.test:repo.git", want: sshConnectionLimit},
+	} {
+		for _, command := range []string{"fetch", "pull", "push", "reset"} {
+			t.Run(tc.name+" "+command, func(t *testing.T) {
+				names := make([]string, remoteWorkerLimit+8)
+				for i := range names {
+					names[i] = fmt.Sprintf("repo-%02d", i)
+				}
+				t.Chdir(tempGitRepos(t, names...))
+				var mu sync.Mutex
+				active, maxActive := 0, 0
+				full := make(chan struct{})
+				runner := fakeRunner{
+					lookPath: fakeGitLookPath,
+					run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
+						switch args[0] {
+						case "remote":
+							return tc.url + "\n", "", nil
+						case "rev-list":
+							return "0\n", "", nil
+						case "fetch", "pull", "push":
+						default:
+							return "main\n", "", nil
+						}
+						mu.Lock()
+						active++
+						maxActive = max(maxActive, active)
+						if active == tc.want {
+							select {
+							case <-full:
+							default:
+								close(full)
+							}
+						}
+						mu.Unlock()
+						select {
+						case <-full:
+							time.Sleep(5 * time.Millisecond) // lets a missing limit show up
+						case <-time.After(2 * time.Second):
+						}
+						mu.Lock()
+						active--
+						mu.Unlock()
+						return "", "", nil
+					},
+				}
+				var stdout, stderr bytes.Buffer
+				if err := ExecuteWithRunner(context.Background(), runner, []string{command}, strings.NewReader(""), &stdout, &stderr); err != nil {
+					t.Fatalf("%s returned error: %v\nstdout: %s\nstderr: %s", command, err, stdout.String(), stderr.String())
+				}
+				if maxActive != tc.want {
+					t.Fatalf("connections at once = %d, want %d", maxActive, tc.want)
+				}
+			})
+		}
+	}
+}
+
+func TestResetRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Chdir(tempGitRepos(t, "a-slow", "b-fast", "c-current", "d-detached"))
+	runner := fakeRunner{
+		lookPath: fakeGitLookPath,
+		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
+			repoName := filepath.Base(dir)
+			switch joined := strings.Join(args, " "); {
+			case strings.HasPrefix(joined, "rev-parse --abbrev-ref"):
+				if repoName == "d-detached" {
+					return "HEAD\n", "", nil
+				}
+				return "main\n", "", nil
+			case joined == "fetch --prune origin" && repoName == "a-slow":
+				time.Sleep(30 * time.Millisecond)
+			case joined == "rev-list --count main..origin/main" && repoName != "c-current":
+				return "2\n", "", nil
+			case strings.HasPrefix(joined, "rev-list --count"):
+				return "0\n", "", nil
+			}
+			return "", "", nil
+		},
+	}
+	var stdout, stderr bytes.Buffer
+	if err := ExecuteWithRunner(context.Background(), runner, []string{"reset", "--yes"}, strings.NewReader(""), &stdout, &stderr); err != nil {
+		t.Fatalf("reset returned error: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+	}
+	if names := columnValues(stdout.String()); !slices.Equal(names, []string{"a-slow", "b-fast"}) {
+		t.Fatalf("preview order = %v:\n%s", names, stdout.String())
+	}
+	want := "OK a-slow: reset main to origin/main\nOK b-fast: reset main to origin/main\nSummary: 2 reset, 1 up to date, 1 skipped, 0 failed\n"
+	if !strings.HasSuffix(stdout.String(), want) || !strings.Contains(stdout.String(), "SKIP d-detached: detached HEAD\n") {
+		t.Fatalf("stdout = %q, want suffix %q", stdout.String(), want)
+	}
 }

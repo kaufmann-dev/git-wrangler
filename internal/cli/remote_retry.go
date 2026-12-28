@@ -16,9 +16,24 @@ var remoteRetryBackoffs = []time.Duration{
 	300 * time.Millisecond,
 }
 
-func captureRemoteGitWithRetry(a *app, dir string, env []string, args ...string) (string, error) {
+// captureRemoteGit runs a Git command that contacts origin. Only HTTP remotes may
+// use every remote worker; the others share the SSH connection limit.
+func captureRemoteGit(a *app, dir string, args ...string) (string, error) {
+	url := originURL(a, dir)
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		select {
+		case a.sshSlots <- struct{}{}:
+			defer func() { <-a.sshSlots }()
+		case <-a.ctx.Done():
+			return "", a.ctx.Err()
+		}
+	}
+	return a.git.CaptureRemote(a.ctx, dir, nil, args...)
+}
+
+func captureRemoteGitWithRetry(a *app, dir string, args ...string) (string, error) {
 	return retryTransientRemote(a.ctx, func() (string, error) {
-		return a.git.CaptureRemote(a.ctx, dir, env, args...)
+		return captureRemoteGit(a, dir, args...)
 	})
 }
 
