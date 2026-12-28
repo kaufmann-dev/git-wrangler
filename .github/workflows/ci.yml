@@ -25,6 +25,10 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Without it, the tests that rewrite real history are skipped.
+      - name: Install git-filter-repo
+        run: pipx install git-filter-repo
+
       - name: Go tests
         run: go test ./...
 

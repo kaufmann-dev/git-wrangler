@@ -94,7 +94,7 @@ scripts/check
 
 ## CI Checks
 
-GitHub CI owns broader verification:
+GitHub CI owns broader verification. It installs `git-filter-repo`, because tests that rewrite real history are skipped without it. Such tests must call `requireGitFilterRepoForTest`.
 
 - `go test ./...`
 - `go test -race ./...`
