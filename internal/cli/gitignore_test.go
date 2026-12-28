@@ -47,7 +47,7 @@ func TestFixGitignoreOnlyModifiesFileWithoutStagingOrCommitting(t *testing.T) {
 	if !strings.Contains(string(data), "dist/\n") {
 		t.Fatalf(".gitignore missing dist entry:\n%s", string(data))
 	}
-	if !strings.Contains(stdout.String(), "Summary: 1 updated, 0 skipped, 0 failed") {
+	if !strings.Contains(stdout.String(), "OK repo: added 1 entry\nSummary: 1 updated, 0 unchanged, 0 failed") {
 		t.Fatalf("missing apply summary:\nstdout:%s\nstderr:%s", stdout.String(), stderr.String())
 	}
 }
@@ -119,7 +119,7 @@ func TestFixGitignoreDoesNotDuplicateExistingRule(t *testing.T) {
 	if strings.Count(string(data), "node_modules/") != 1 {
 		t.Fatalf(".gitignore duplicated node_modules entry:\n%s", string(data))
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 with changes, 1 unchanged, 0 failed") {
+	if !strings.Contains(stdout.String(), "Summary: 0 updated, 1 unchanged, 0 failed") {
 		t.Fatalf("missing unchanged summary:\nstdout:%s\nstderr:%s", stdout.String(), stderr.String())
 	}
 }
@@ -174,7 +174,7 @@ func TestFixGitignoreConfirmationDeclineSkipsMutation(t *testing.T) {
 	if fileExists(filepath.Join(root, "repo", ".gitignore")) {
 		t.Fatalf(".gitignore should not be created after declined confirmation")
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 updated, 1 skipped, 0 failed") {
+	if !strings.Contains(stdout.String(), "SKIP declined: nothing was changed\nSummary: 0 updated, 0 unchanged, 1 skipped, 0 failed") {
 		t.Fatalf("missing skipped summary:\nstdout:%s\nstderr:%s", stdout.String(), stderr.String())
 	}
 }

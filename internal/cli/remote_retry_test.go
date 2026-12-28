@@ -205,7 +205,7 @@ func TestCloneEmptyRepositoryListIsSuccessfulNoop(t *testing.T) {
 	if err := ExecuteWithRunner(context.Background(), runner, []string{"clone", "--user", "user", "--visibility", "public", "--limit", "1", "--into", "clones"}, strings.NewReader(""), &stdout, &stderr); err != nil {
 		t.Fatalf("clone empty list returned error: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
-	for _, want := range []string{"SKIP no public repositories found for 'user'", "Summary: 0 cloned, 0 skipped, 0 failed"} {
+	for _, want := range []string{"SKIP no public repositories found for 'user'", "Summary: 0 cloned, 0 already present, 0 failed"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("missing %q:\nstdout:%s\nstderr:%s", want, stdout.String(), stderr.String())
 		}

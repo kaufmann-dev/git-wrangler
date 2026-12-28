@@ -195,7 +195,7 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 	}
 
 	applies := []coauthorApply{}
-	skippedRepos := 0
+	unchanged := 0
 	skippedGenerated := 0
 	failed := 0
 	for _, scan := range scans {
@@ -206,46 +206,37 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 			continue
 		}
 		if scan.skipped || len(scan.mappings) == 0 {
-			skippedRepos++
+			unchanged++
 			continue
 		}
 		applies = append(applies, coauthorApply{repo: scan.repo, branches: scan.branches, mappings: scan.mappings})
 	}
 
 	if len(applies) == 0 {
-		renderSummary(a,
-			summaryCount{label: "commit messages rewritten", value: 0, color: a.ui.Green},
-			summaryCount{label: "repositories updated", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skippedRepos, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		if failed > 0 {
-			return 1
-		}
-		return 0
+		renderMessageRewriteSummary(a, 0, 0, unchanged, 0, failed)
+		return failureCode(failed)
 	}
 
 	affected := 0
+	targets := make([]targetRow, 0, len(applies))
 	for _, apply := range applies {
 		affected += len(apply.mappings)
+		targets = append(targets, targetRow{name: apply.repo.display, commits: len(apply.mappings)})
 	}
 	renderNotice(a, "Coauthor Rewrite", coauthorPreviewRows(opts, len(applies), affected, skippedGenerated), nil)
-	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %d repositories. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", len(applies)))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Rewrite coauthor trailers in %d repositories?", len(applies)))
+	if !opts.confirmation.yes {
+		fmt.Fprintln(a.stderr)
+		renderTargets(a, targets)
+	}
+	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(applies))))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Rewrite coauthor trailers in %s?", repositoryCount(len(applies))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderSummary(a,
-			summaryCount{label: "commit messages rewritten", value: 0, color: a.ui.Green},
-			summaryCount{label: "repositories updated", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skippedRepos + len(applies), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		if failed > 0 {
-			return 1
-		}
-		return 0
+		renderDeclined(a)
+		renderMessageRewriteSummary(a, 0, 0, unchanged, len(applies), failed)
+		return failureCode(failed)
 	}
 
 	results := parallelItemsWithWorkersProgress(a.ctx, applies, gitMutationWorkerCount(len(applies)), newProgress(a, "Rewriting coauthors", len(applies)), func(apply coauthorApply) (string, string) {
@@ -282,6 +273,7 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 	updated := 0
 	for _, result := range results {
 		if result.err == nil && result.restoreErr == nil {
+			renderChanged(a, result.apply.repo.display, "rewrote "+countOf(len(result.apply.mappings), "commit message", "commit messages"))
 			rewritten += len(result.apply.mappings)
 			updated++
 			continue
@@ -296,16 +288,15 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 		}
 		failed++
 	}
+	renderMessageRewriteSummary(a, rewritten, updated, unchanged, 0, failed)
+	return failureCode(failed)
+}
+
+func renderMessageRewriteSummary(a *app, messages, updated, unchanged, skipped, failed int) {
 	renderSummary(a,
-		summaryCount{label: "commit messages rewritten", value: rewritten, color: a.ui.Green},
-		summaryCount{label: "repositories updated", value: updated, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skippedRepos, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	if failed > 0 {
-		return 1
-	}
-	return 0
+		changedCount(a, plural(messages, "commit message", "commit messages")+" rewritten", messages),
+		changedCount(a, plural(updated, "repository", "repositories")+" updated", updated),
+		unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
 }
 
 func scanCoauthorMessages(a *app, r repo, opts rewriteCoauthorsOptions) coauthorScan {

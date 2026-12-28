@@ -55,7 +55,7 @@ Each JSON command should have focused coverage that verifies:
 
 ## Concurrency Ordering
 
-Concurrency tests should prove overlap when worker caps matter. Prove ordered output after collection only for commands that still print per-repo result blocks or actionable per-repo skips/failures. Commands that suppress routine success spam should assert summaries and the absence of success chatter instead.
+Concurrency tests should prove overlap when worker caps matter. Prove that `OK`, `SKIP`, and error output still follows repository order after collection.
 
 ## Human Output Assertions
 
@@ -63,8 +63,11 @@ Human output tests should verify:
 
 - progress stays on stderr and never appears inside stdout tables or repo blocks.
 - durable tables, previews, summaries, and repo blocks print after progress closes.
-- routine bulk success is summarized rather than printed once per repository.
-- actionable skips and failures still identify the repository.
+- every changed repository gets one `OK` line that says what changed.
+- repositories with nothing to do are only counted, never printed one by one.
+- actionable skips and failures identify the repository.
+- each run prints exactly one summary, which includes failures from the scan phase.
+- the affected repositories are named before a confirmation prompt, and not repeated with `--yes`.
 - color-disabled output remains readable with state text such as `OK`, `WARN`, `ERROR`, and `SKIP`.
 - destructive commands warn and prompt exactly once for the candidate set.
 

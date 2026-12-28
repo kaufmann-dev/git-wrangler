@@ -294,19 +294,19 @@ func runRewriteDatesRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		return 1
 	}
 
-	status := 0
-	skipped := 0
-	failed := 0
+	summary := func(rewritten, unchanged, skipped, failed int) {
+		renderSummary(a, changedCount(a, "rewritten", rewritten), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+	}
+	unchanged, failed := 0, 0
 	candidates := []dateCandidate{}
 	for _, scan := range scans {
 		if scan.err != nil {
 			renderErrorBlock(a, scan.repo.display+": "+scan.errLabel, scan.err.Error())
-			status = 1
 			failed++
 			continue
 		}
 		if !scan.hasHead || scan.noBranches || scan.tooFew || len(scan.selected) == 0 {
-			skipped++
+			unchanged++
 			continue
 		}
 		candidates = append(candidates, dateCandidate{
@@ -320,42 +320,26 @@ func runRewriteDatesRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		})
 	}
 	if len(candidates) == 0 {
-		renderSummary(a,
-			summaryCount{label: "with rewrites", value: 0, color: a.ui.Yellow},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
+		summary(0, unchanged, 0, failed)
+		return failureCode(failed)
 	}
 
 	plan, err := planRewriteDateCandidates(candidates, opts)
 	if err != nil {
 		renderErrorBlock(a, "rewrite-dates: could not plan dates", err.Error())
-		renderSummary(a,
-			summaryCount{label: "with rewrites", value: len(candidates), color: a.ui.Yellow},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed + 1, color: a.ui.Red},
-		)
+		summary(0, unchanged, 0, failed+len(candidates))
 		return 1
 	}
 	renderRewriteDatePlan(a, plan, opts)
-	renderSummary(a,
-		summaryCount{label: "with rewrites", value: len(plan.candidates), color: a.ui.Yellow},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %d repositories. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", len(plan.candidates)))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rewrite for %d repositories?", len(plan.candidates)))
+	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(plan.candidates))))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rewrite for %s?", repositoryCount(len(plan.candidates))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderSummary(a,
-			summaryCount{label: "rewritten", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped + len(plan.candidates), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
+		renderDeclined(a)
+		summary(0, unchanged, len(plan.candidates), failed)
+		return failureCode(failed)
 	}
 
 	applies := make([]dateApply, 0, len(plan.candidates))
@@ -372,16 +356,15 @@ func runRewriteDatesRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		return 1
 	}
 	rewritten := 0
-	applyFailed := 0
 	for _, result := range results {
 		r := result.apply.candidate.repo
 		if result.err == nil {
 			if result.restoreErr != nil {
 				renderErrorBlock(a, r.display+": date rewrite completed, but origin could not be restored", result.restoreErr.Error())
-				status = 1
-				applyFailed++
+				failed++
 				continue
 			}
+			renderChanged(a, r.display, "rewrote "+countOf(len(result.apply.candidate.selected), "commit", "commits"))
 			rewritten++
 			continue
 		}
@@ -389,15 +372,10 @@ func runRewriteDatesRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		if result.restoreErr != nil {
 			renderErrorBlock(a, r.display+": date rewrite failed, and origin could not be restored", result.restoreErr.Error())
 		}
-		status = 1
-		applyFailed++
+		failed++
 	}
-	renderSummary(a,
-		summaryCount{label: "rewritten", value: rewritten, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed + applyFailed, color: a.ui.Red},
-	)
-	return status
+	summary(rewritten, unchanged, 0, failed)
+	return failureCode(failed)
 }
 
 func scanRewriteDatesRepo(a *app, r repo, opts rewriteDatesOptions) dateRewriteScan {

@@ -134,7 +134,7 @@ func TestApplyAIPlanRunsFilterRepoInParallelWithOrderedOutput(t *testing.T) {
 	status := applyAIPlan(a, &ai.Plan{Repos: []ai.RepoPlan{
 		{Dir: "repo-a", Name: "repo-a", CallbackFile: "callback-a.py", ChangedCount: 1},
 		{Dir: "repo-b", Name: "repo-b", CallbackFile: "callback-b.py", ChangedCount: 2},
-	}}, []string{"git-filter-repo"})
+	}}, []string{"git-filter-repo"}, 0)
 	if status != 0 {
 		t.Fatalf("status = %d, want 0", status)
 	}
@@ -142,11 +142,8 @@ func TestApplyAIPlanRunsFilterRepoInParallelWithOrderedOutput(t *testing.T) {
 		t.Fatalf("git-filter-repo runs did not overlap; max active = %d", maxActiveFilters)
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "Summary: 3 commit messages rewritten, 2 repositories updated, 0 failed") {
+	if !strings.Contains(out, "OK repo-a: rewrote 1 commit message\nOK repo-b: rewrote 2 commit messages\nSummary: 3 commit messages rewritten, 2 repositories updated, 0 unchanged, 0 failed") {
 		t.Fatalf("missing aggregate rewrite summary:\n%s", out)
-	}
-	if strings.Contains(out, "for repo-a") || strings.Contains(out, "for repo-b") {
-		t.Fatalf("per-repository success output was printed:\n%s", out)
 	}
 }
 
@@ -176,7 +173,7 @@ func TestApplyAIPlanReportsUnderlyingErrorWhenOutputIsEmpty(t *testing.T) {
 		CallbackFile:  "callback.py",
 		ChangedCount:  1,
 		ChangedHashes: []string{"abcdef1234567890"},
-	}}}, []string{"git-filter-repo"})
+	}}}, []string{"git-filter-repo"}, 0)
 	if status == 0 {
 		t.Fatal("expected apply failure")
 	}

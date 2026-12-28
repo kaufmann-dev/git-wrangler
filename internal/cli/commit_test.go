@@ -142,7 +142,7 @@ func TestCommitStagesSkipsCommitsAndReportsSummary(t *testing.T) {
 	if gotRealAdds != 1 {
 		t.Fatalf("real-index adds = %d, want 1", gotRealAdds)
 	}
-	if !strings.Contains(stdout.String(), "Summary: 1 committed, 1 skipped, 0 failed") {
+	if !strings.Contains(stdout.String(), "OK dirty: feat(dirty): update file\nSummary: 1 committed, 1 unchanged, 0 failed") {
 		t.Fatalf("missing summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }
@@ -287,7 +287,7 @@ func TestCommitInvalidOutputRetriesAndDoesNotCommit(t *testing.T) {
 	if realAdd {
 		t.Fatal("real index should not be staged after invalid AI output")
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 committed, 0 skipped, 1 failed") {
+	if !strings.Contains(stdout.String(), "Summary: 0 committed, 0 unchanged, 1 failed") {
 		t.Fatalf("missing summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }
@@ -359,7 +359,10 @@ func TestCommitCancelBeforeAPIDoesNotStageRealIndex(t *testing.T) {
 	if committed {
 		t.Fatal("commit should not run before API-send confirmation")
 	}
-	if !strings.Contains(stdout.String(), "SKIP stopped before sending any data") {
+	if len(columnValues(stdout.String())) != 1 {
+		t.Fatalf("repository was not named before the prompt:\n%s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "SKIP stopped before sending any data\nSummary: 0 committed, 0 unchanged, 1 skipped, 0 failed") {
 		t.Fatalf("missing cancellation output:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }
@@ -406,9 +409,9 @@ func TestCommitPreparationUsesMutationWorkerCap(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	a := newApp(context.Background(), runner, strings.NewReader(""), &stdout, &stderr)
 
-	changes, skipped, failed := collectCommitChanges(a, repos)
-	if len(changes) != 0 || skipped != len(repos) || failed != 0 {
-		t.Fatalf("changes=%d skipped=%d failed=%d", len(changes), skipped, failed)
+	changes, unchanged, failed := collectCommitChanges(a, repos)
+	if len(changes) != 0 || unchanged != len(repos) || failed != 0 {
+		t.Fatalf("changes=%d unchanged=%d failed=%d", len(changes), unchanged, failed)
 	}
 	if maxActiveAdds > gitMutationWorkerCount(len(repos)) {
 		t.Fatalf("active temp-index adds = %d, want <= %d", maxActiveAdds, gitMutationWorkerCount(len(repos)))

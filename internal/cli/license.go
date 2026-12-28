@@ -83,58 +83,54 @@ func runLicense(a *app, cmd *cobra.Command, args []string) int {
 		a.error(err.Error())
 		return 1
 	}
-	overwriteCount := 0
-	if opts.overwrite {
-		for _, r := range repos {
-			if fileExists(filepath.Join(r.dir, "LICENSE")) {
-				overwriteCount++
-			}
+	existing := []repo{}
+	for _, r := range repos {
+		if fileExists(filepath.Join(r.dir, "LICENSE")) {
+			existing = append(existing, r)
 		}
 	}
 	overwriteConfirmed := true
-	if overwriteCount > 0 {
-		confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Overwrite existing LICENSE files in %d repositories?", overwriteCount))
+	if opts.overwrite && len(existing) > 0 {
+		if !opts.confirmation.yes {
+			renderTargets(a, repositoryTargets(existing))
+		}
+		confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Overwrite existing LICENSE files in %s?", repositoryCount(len(existing))))
 		if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 			return 1
 		}
 		overwriteConfirmed = confirmation == confirmationAccepted
+		if !overwriteConfirmed {
+			renderStatusLine(a, a.stdout, statusSkip, "declined", "existing LICENSE files were kept")
+		}
 	}
-	status := 0
-	created := 0
-	overwritten := 0
-	skipped := 0
-	failed := 0
+	created, overwritten, skipped, failed := 0, 0, 0, 0
 	for _, r := range repos {
 		path := filepath.Join(r.dir, "LICENSE")
-		if fileExists(path) && !opts.overwrite {
+		existed := fileExists(path)
+		if existed && !opts.overwrite {
 			renderStatusLine(a, a.stdout, statusSkip, r.display, "LICENSE already exists; use --overwrite to replace it")
 			skipped++
 			continue
 		}
-		existed := fileExists(path)
-		if existed && opts.overwrite && !overwriteConfirmed {
+		if existed && !overwriteConfirmed {
 			skipped++
 			continue
 		}
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			renderErrorBlock(a, r.display+": could not write LICENSE", err.Error())
-			status = 1
 			failed++
 			continue
 		}
-		if existed && opts.overwrite {
+		if existed {
+			renderChanged(a, r.display, "replaced LICENSE")
 			overwritten++
 		} else {
+			renderChanged(a, r.display, "created LICENSE")
 			created++
 		}
 	}
-	renderSummary(a,
-		summaryCount{label: "created", value: created, color: a.ui.Green},
-		summaryCount{label: "overwritten", value: overwritten, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	return status
+	renderSummary(a, changedCount(a, "created", created), changedCount(a, "overwritten", overwritten), skippedCount(a, skipped), failedCount(a, failed))
+	return failureCode(failed)
 }
 
 func licenseRemoveOptionsFromCommand(cmd *cobra.Command) licenseRemoveOptions {
@@ -154,75 +150,66 @@ func runLicenseRemove(a *app, cmd *cobra.Command, args []string) int {
 		return code
 	}
 
+	summary := func(removed, unchanged, skipped, failed int) {
+		renderSummary(a, changedCount(a, "removed", removed), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+	}
 	candidates := make([]repo, 0, len(repos))
-	skipped := 0
-	failed := 0
-	status := 0
+	unchanged, failed := 0, 0
 	for _, r := range repos {
 		path := filepath.Join(r.dir, "LICENSE")
 		info, err := os.Lstat(path)
 		switch {
 		case os.IsNotExist(err):
-			renderStatusLine(a, a.stdout, statusSkip, r.display, "LICENSE does not exist")
-			skipped++
+			unchanged++
 		case err != nil:
 			renderErrorBlock(a, r.display+": could not inspect LICENSE", err.Error())
 			failed++
-			status = 1
 		case info.IsDir():
 			renderErrorBlock(a, r.display+": could not remove LICENSE", "LICENSE is a directory, not a file")
 			failed++
-			status = 1
 		case !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0:
 			renderErrorBlock(a, r.display+": could not remove LICENSE", "LICENSE is not a regular file or symbolic link")
 			failed++
-			status = 1
 		default:
 			candidates = append(candidates, r)
 		}
 	}
 
 	if len(candidates) == 0 {
-		renderLicenseRemovalSummary(a, 0, skipped, failed)
-		return status
+		summary(0, unchanged, 0, failed)
+		return failureCode(failed)
 	}
 
-	renderWarning(a, fmt.Sprintf("This operation will permanently remove LICENSE files from %d repositories.", len(candidates)))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Remove LICENSE files from %d repositories?", len(candidates)))
+	if !opts.confirmation.yes {
+		renderTargets(a, repositoryTargets(candidates))
+	}
+	renderWarning(a, fmt.Sprintf("This operation will permanently remove LICENSE files from %s.", repositoryCount(len(candidates))))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Remove LICENSE files from %s?", repositoryCount(len(candidates))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderLicenseRemovalSummary(a, 0, skipped+len(candidates), failed)
-		return status
+		renderDeclined(a)
+		summary(0, unchanged, len(candidates), failed)
+		return failureCode(failed)
 	}
 
 	removed := 0
 	for _, r := range candidates {
-		path := filepath.Join(r.dir, "LICENSE")
-		if err := os.Remove(path); err != nil {
-			if os.IsNotExist(err) {
-				renderStatusLine(a, a.stdout, statusSkip, r.display, "LICENSE does not exist")
-				skipped++
-				continue
-			}
+		err := os.Remove(filepath.Join(r.dir, "LICENSE"))
+		switch {
+		case os.IsNotExist(err):
+			unchanged++
+		case err != nil:
 			renderErrorBlock(a, r.display+": could not remove LICENSE", err.Error())
 			failed++
-			status = 1
-			continue
+		default:
+			renderChanged(a, r.display, "removed LICENSE")
+			removed++
 		}
-		removed++
 	}
-	renderLicenseRemovalSummary(a, removed, skipped, failed)
-	return status
-}
-
-func renderLicenseRemovalSummary(a *app, removed, skipped, failed int) {
-	renderSummary(a,
-		summaryCount{label: "removed", value: removed, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
+	summary(removed, unchanged, 0, failed)
+	return failureCode(failed)
 }
 
 func supportedLicenseIDs() []string {

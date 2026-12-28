@@ -288,7 +288,7 @@ func renderLogSummary(a *app, entries []logEntry, repos, failed int) {
 	parts := []string{
 		fmt.Sprintf("%s%d%s %s", a.ui.Green, len(entries), a.ui.Reset, plural(len(entries), "commit", "commits")),
 		fmt.Sprintf("%s%d%s %s", a.ui.Cyan, repos, a.ui.Reset, plural(repos, "repository", "repositories")),
-		fmt.Sprintf("%s%d%s failed", a.ui.Red, failed, a.ui.Reset),
+		fmt.Sprintf("%s%d%s failed", countColor(a, failed, a.ui.Red), failed, a.ui.Reset),
 		fmt.Sprintf("%s%d%s breaking", breakingColor, breaking, a.ui.Reset),
 	}
 	fmt.Fprintf(a.stdout, "Summary: %s\n", strings.Join(parts, separator))

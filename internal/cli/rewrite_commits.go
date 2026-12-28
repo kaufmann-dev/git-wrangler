@@ -147,6 +147,7 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 	}
 	if errors.Is(err, ai.ErrCancelled) {
 		renderStatusLine(a, a.stdout, statusSkip, "stopped before sending any data", "")
+		renderMessageRewriteSummary(a, 0, 0, len(repos)-len(aiRepos), len(aiRepos), 0)
 		return 0
 	}
 	if errors.Is(err, ai.ErrAPICancelled) {
@@ -158,20 +159,30 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 	fmt.Fprint(a.stdout, plan.Summary)
+	unchanged := len(repos) - len(plan.Repos)
 	if plan.GeneratedCount == 0 {
+		renderMessageRewriteSummary(a, 0, 0, unchanged, 0, 0)
 		return 0
 	}
-	fmt.Fprintln(a.stderr)
-	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %d repositories. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", len(plan.Repos)))
+	if !opts.confirmation.yes {
+		targets := make([]targetRow, 0, len(plan.Repos))
+		for _, repoPlan := range plan.Repos {
+			targets = append(targets, targetRow{name: repoPlan.Name, commits: repoPlan.ChangedCount})
+		}
+		fmt.Fprintln(a.stdout)
+		renderTargets(a, targets)
+	}
+	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(plan.Repos))))
 	confirmation := confirmOrSkip(a, opts.confirmation.yes, "Apply these generated commit messages to all listed repositories?")
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderStatusLine(a, a.stdout, statusSkip, "rewrite cancelled", "generated AI messages were temporary and have been discarded")
+		renderStatusLine(a, a.stdout, statusSkip, "declined", "nothing was changed, and the generated messages were discarded")
+		renderMessageRewriteSummary(a, 0, 0, unchanged, len(plan.Repos), 0)
 		return 0
 	}
-	return applyAIPlan(a, plan, filterCmd)
+	return applyAIPlan(a, plan, filterCmd, unchanged)
 }
 
 func rewriteCommitAIRepositories(a *app, repos []repo, bounds currentRewriteDateBounds) ([]ai.Repository, bool) {
@@ -214,7 +225,7 @@ type aiApplyResult struct {
 	restoreErr error
 }
 
-func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string) int {
+func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string, unchanged int) int {
 	progress := newProgress(a, "Applying AI rewrites", len(plan.Repos))
 	results := parallelItemsWithWorkersProgress(a.ctx, plan.Repos, gitMutationWorkerCount(len(plan.Repos)), progress, func(repoPlan ai.RepoPlan) (string, string) {
 		return repoPlan.Name, repoPlan.Name
@@ -241,7 +252,6 @@ func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string) int {
 		return 1
 	}
 
-	hadError := false
 	succeededRepos := 0
 	succeededCommits := 0
 	failed := 0
@@ -249,10 +259,10 @@ func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string) int {
 		if result.err == nil {
 			if result.restoreErr != nil {
 				renderErrorBlock(a, result.plan.Name+": commit rewrite completed, but origin could not be restored", result.restoreErr.Error())
-				hadError = true
 				failed++
 				continue
 			}
+			renderChanged(a, result.plan.Name, "rewrote "+countOf(result.plan.ChangedCount, "commit message", "commit messages"))
 			succeededRepos++
 			succeededCommits += result.plan.ChangedCount
 			continue
@@ -261,18 +271,10 @@ func applyAIPlan(a *app, plan *ai.Plan, filterCmd []string) int {
 		if result.restoreErr != nil {
 			renderErrorBlock(a, result.plan.Name+": commit rewrite failed, and origin could not be restored", result.restoreErr.Error())
 		}
-		hadError = true
 		failed++
 	}
-	renderSummary(a,
-		summaryCount{label: "commit messages rewritten", value: succeededCommits, color: a.ui.Green},
-		summaryCount{label: "repositories updated", value: succeededRepos, color: a.ui.Green},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	if hadError {
-		return 1
-	}
-	return 0
+	renderMessageRewriteSummary(a, succeededCommits, succeededRepos, unchanged, 0, failed)
+	return failureCode(failed)
 }
 
 func updateAIRequestProgress(a *app, apiProgress **progress, event ai.ProgressEvent) {

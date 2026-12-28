@@ -45,10 +45,11 @@ func runUntrack(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	status := 0
+	summary := func(updated, unchanged, skipped, failed int) {
+		renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+	}
 	applies := []untrackScan{}
-	unchanged := 0
-	failed := 0
+	unchanged, failed := 0, 0
 	for _, scan := range scans {
 		r := scan.repo
 		if !scan.hasGitignore {
@@ -57,7 +58,6 @@ func runUntrack(a *app, cmd *cobra.Command, args []string) int {
 		}
 		if scan.err != nil {
 			renderErrorBlock(a, r.display+": could not list ignored tracked files", scan.err.Error())
-			status = 1
 			failed++
 			continue
 		}
@@ -70,75 +70,63 @@ func runUntrack(a *app, cmd *cobra.Command, args []string) int {
 		fmt.Fprintln(a.stdout)
 		applies = append(applies, scan)
 	}
-	renderSummary(a,
-		summaryCount{label: "with tracked ignored files", value: len(applies), color: a.ui.Yellow},
-		summaryCount{label: "unchanged", value: unchanged, color: a.ui.Green},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
 	if len(applies) == 0 {
-		return status
+		summary(0, unchanged, 0, failed)
+		return failureCode(failed)
 	}
-	renderWarning(a, fmt.Sprintf("This operation will stop tracking ignored files in %d repositories.", len(applies)))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Stop tracking ignored files for %d repositories?", len(applies)))
+	renderWarning(a, fmt.Sprintf("This operation will stop tracking ignored files in %s.", repositoryCount(len(applies))))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Stop tracking ignored files for %s?", repositoryCount(len(applies))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderSummary(a,
-			summaryCount{label: "updated", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: len(applies), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: 0, color: a.ui.Red},
-		)
-		return status
+		renderDeclined(a)
+		summary(0, unchanged, len(applies), failed)
+		return failureCode(failed)
 	}
-	updated := 0
-	applyFailed := 0
-	type applyError struct {
-		subject string
-		output  string
+	type untrackResult struct {
+		repo   repo
+		files  int
+		label  string
+		output string
+		err    error
 	}
-	applyErrors := []applyError{}
+	results := make([]untrackResult, 0, len(applies))
 	progress := newProgress(a, "Untracking ignored files", len(applies))
 	for _, apply := range applies {
 		r := apply.repo
 		progress.start(r.display)
+		result := untrackResult{repo: r}
 		zout, err := a.git.Stdout(a.ctx, r.dir, nil, "ls-files", "--ignored", "--cached", "--exclude-standard", "-z")
 		if err != nil {
-			applyErrors = append(applyErrors, applyError{subject: r.display + ": could not list ignored tracked files", output: err.Error()})
-			status = 1
-			applyFailed++
-			progress.advance(r.display)
-			continue
-		}
-		files := strings.Split(strings.TrimRight(zout, "\x00"), "\x00")
-		failed := false
-		for _, chunk := range chunkStrings(files, 100) {
-			rmArgs := append([]string{"rm", "--cached", "-q", "--"}, chunk...)
-			if out, err := a.git.Capture(a.ctx, r.dir, nil, rmArgs...); err != nil {
-				applyErrors = append(applyErrors, applyError{subject: r.display + ": could not untrack files", output: outputOrError(out, err)})
-				status = 1
-				applyFailed++
-				failed = true
-				break
+			result.err, result.label = err, "could not list ignored tracked files"
+		} else {
+			files := strings.Split(strings.TrimRight(zout, "\x00"), "\x00")
+			result.files = len(files)
+			for _, chunk := range chunkStrings(files, 100) {
+				rmArgs := append([]string{"rm", "--cached", "-q", "--"}, chunk...)
+				if out, err := a.git.Capture(a.ctx, r.dir, nil, rmArgs...); err != nil {
+					result.output, result.err, result.label = out, err, "could not untrack files"
+					break
+				}
 			}
 		}
-		if failed {
-			progress.advance(r.display)
-			continue
-		}
-		updated++
+		results = append(results, result)
 		progress.advance(r.display)
 	}
 	finishProgressBeforeOutput(progress)
-	for _, err := range applyErrors {
-		renderErrorBlock(a, err.subject, err.output)
+	updated := 0
+	for _, result := range results {
+		if result.err != nil {
+			renderErrorBlock(a, result.repo.display+": "+result.label, outputOrError(result.output, result.err))
+			failed++
+			continue
+		}
+		renderChanged(a, result.repo.display, "untracked "+countOf(result.files, "file", "files"))
+		updated++
 	}
-	renderSummary(a,
-		summaryCount{label: "updated", value: updated, color: a.ui.Green},
-		summaryCount{label: "skipped", value: 0, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: applyFailed, color: a.ui.Red},
-	)
-	return status
+	summary(updated, unchanged, 0, failed)
+	return failureCode(failed)
 }
 
 func chunkStrings(items []string, size int) [][]string {

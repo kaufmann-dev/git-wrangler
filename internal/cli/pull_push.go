@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -60,41 +61,73 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 		repo    repo
 		out     string
 		err     error
-		skipped bool
+		changed bool
+		commits int
 	}
-	status := 0
-	updated := 0
-	skipped := 0
-	failed := 0
 	results := parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Pulling repositories", len(repos)), func(r repo) pullResult {
 		pullArgs := []string{"pull"}
 		if opts.rebase {
 			pullArgs = append(pullArgs, "--rebase")
 		}
+		// Git words "nothing to pull" differently for merges and rebases, so
+		// compare HEAD instead of reading its message.
+		before := headCommit(a, r.dir)
 		out, err := a.git.CaptureRemote(a.ctx, r.dir, nil, pullArgs...)
-		return pullResult{repo: r, out: out, err: err, skipped: err == nil && strings.Contains(out, "Already up to date")}
+		if err != nil || headCommit(a, r.dir) == before {
+			return pullResult{repo: r, out: out, err: err}
+		}
+		return pullResult{repo: r, changed: true, commits: rangeCommitCount(a, r.dir, before+"..@{upstream}")}
 	})
 	if interrupted(a) {
 		return 1
 	}
+	updated, upToDate, failed := 0, 0, 0
 	for _, result := range results {
-		if result.err != nil {
+		switch {
+		case result.err != nil:
 			renderRemoteGitFailure(a, result.repo, "pull", result.out, result.err)
-			status = 1
 			failed++
-		} else if result.skipped {
-			renderStatusLine(a, a.stdout, statusSkip, result.repo.display, "already up to date")
-			skipped++
-		} else {
+		case result.changed:
+			detail := "updated"
+			if result.commits > 0 {
+				detail = "pulled " + countOf(result.commits, "commit", "commits")
+			}
+			renderChanged(a, result.repo.display, detail)
 			updated++
+		default:
+			upToDate++
 		}
 	}
-	renderSummary(a,
-		summaryCount{label: "updated", value: updated, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	return status
+	renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "up to date", upToDate), failedCount(a, failed))
+	return failureCode(failed)
+}
+
+func headCommit(a *app, dir string) string {
+	out, err := a.git.Stdout(a.ctx, dir, nil, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// rangeCommitCount returns 0 when the range cannot be counted.
+func rangeCommitCount(a *app, dir, commitRange string) int {
+	out, err := a.git.Stdout(a.ctx, dir, nil, "rev-list", "--count", commitRange)
+	if err != nil {
+		return 0
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0
+	}
+	return count
+}
+
+func failureCode(failed int) int {
+	if failed > 0 {
+		return 1
+	}
+	return 0
 }
 
 func runFetch(a *app, cmd *cobra.Command, args []string) int {
@@ -111,9 +144,6 @@ func runFetch(a *app, cmd *cobra.Command, args []string) int {
 		out  string
 		err  error
 	}
-	status := 0
-	fetched := 0
-	failed := 0
 	results := parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Fetching repositories", len(repos)), func(r repo) fetchResult {
 		fetchArgs := []string{"fetch", "origin"}
 		if opts.prune {
@@ -125,20 +155,22 @@ func runFetch(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
+	updated, upToDate, failed := 0, 0, 0
 	for _, result := range results {
-		if result.err != nil {
+		refs := strings.Count(result.out, " -> ")
+		switch {
+		case result.err != nil:
 			renderRemoteGitFailure(a, result.repo, "fetch", result.out, result.err)
-			status = 1
 			failed++
-			continue
+		case refs > 0:
+			renderChanged(a, result.repo.display, countOf(refs, "ref", "refs")+" updated")
+			updated++
+		default:
+			upToDate++
 		}
-		fetched++
 	}
-	renderSummary(a,
-		summaryCount{label: "fetched", value: fetched, color: a.ui.Green},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	return status
+	renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "up to date", upToDate), failedCount(a, failed))
+	return failureCode(failed)
 }
 
 func runPush(a *app, cmd *cobra.Command, args []string) int {
@@ -154,86 +186,104 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 	if len(repos) == 0 {
 		return code
 	}
-	type pushResult struct {
-		repo    repo
-		out     string
-		err     error
-		skipped bool
+	summary := func(pushed, upToDate, skipped, failed int) {
+		renderSummary(a, changedCount(a, "pushed", pushed), unchangedCount(a, "up to date", upToDate), skippedCount(a, skipped), failedCount(a, failed))
 	}
-	status := 0
-	pushed := 0
-	skipped := 0
-	failed := 0
-	if !opts.forceUnsafe {
-		results := parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Pushing repositories", len(repos)), func(r repo) pushResult {
-			pushArgs := []string{"push", "origin", "HEAD"}
-			if opts.force {
-				pushArgs = []string{"push", "--force-with-lease", "origin", "HEAD"}
-			}
-			out, err := a.git.CaptureRemote(a.ctx, r.dir, nil, pushArgs...)
-			return pushResult{repo: r, out: out, err: err, skipped: err == nil && strings.Contains(out, "Everything up-to-date")}
-		})
-		if interrupted(a) {
+	if opts.forceUnsafe && !opts.confirmation.yes {
+		renderTargets(a, repositoryTargets(repos))
+	}
+	if opts.forceUnsafe {
+		confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Raw force push %s with --force?", repositoryCount(len(repos))))
+		if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 			return 1
 		}
-		for _, result := range results {
-			if result.err != nil {
-				renderRemoteGitFailure(a, result.repo, "push", result.out, result.err)
-				status = 1
-				failed++
-			} else if result.skipped {
-				renderStatusLine(a, a.stdout, statusSkip, result.repo.display, "nothing to push")
-				skipped++
-			} else {
-				pushed++
-			}
+		if confirmation == confirmationDeclined {
+			renderDeclined(a)
+			summary(0, 0, len(repos), 0)
+			return 0
 		}
-		renderSummary(a,
-			summaryCount{label: "pushed", value: pushed, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
 	}
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Raw force push %d repositories with --force?", len(repos)))
-	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
+	pushArgs := []string{"push", "--porcelain", "origin", "HEAD"}
+	workers := gitMutationWorkerCount(len(repos))
+	switch {
+	case opts.force:
+		pushArgs = []string{"push", "--porcelain", "--force-with-lease", "origin", "HEAD"}
+	case opts.forceUnsafe:
+		pushArgs = []string{"push", "--porcelain", "--force", "origin", "HEAD"}
+		workers = 1
+	}
+	results := parallelReposWithWorkersProgress(a.ctx, repos, workers, newProgress(a, "Pushing repositories", len(repos)), func(r repo) pushResult {
+		out, err := a.git.CaptureRemote(a.ctx, r.dir, nil, pushArgs...)
+		result := pushResult{repo: r, out: out, err: err}
+		if err == nil {
+			result.detail, result.upToDate = describePush(a, r.dir, out)
+		}
+		return result
+	})
+	if interrupted(a) {
 		return 1
 	}
-	if confirmation == confirmationDeclined {
-		skipped = len(repos)
-		renderStatusLine(a, a.stdout, statusSkip, "unsafe force push declined", "")
-		renderSummary(a,
-			summaryCount{label: "pushed", value: pushed, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
-	}
-	progress := newProgress(a, "Pushing repositories", len(repos))
-	results := []pushResult{}
-	for _, r := range repos {
-		progress.start(r.display)
-		out, err := a.git.CaptureRemote(a.ctx, r.dir, nil, "push", "--force", "origin", "HEAD")
-		progress.advance(r.display)
-		results = append(results, pushResult{repo: r, out: out, err: err, skipped: err == nil && strings.Contains(out, "Everything up-to-date")})
-	}
-	finishProgressBeforeOutput(progress)
+	pushed, upToDate, failed := 0, 0, 0
 	for _, result := range results {
-		if result.err != nil {
-			renderRemoteGitFailure(a, result.repo, "push", result.out, result.err)
-			status = 1
+		switch {
+		case result.err != nil:
+			renderRemoteGitFailure(a, result.repo, "push", readablePushOutput(result.out), result.err)
 			failed++
-		} else if result.skipped {
-			renderStatusLine(a, a.stdout, statusSkip, result.repo.display, "nothing to push")
-			skipped++
-		} else {
+		case result.upToDate:
+			upToDate++
+		default:
+			renderChanged(a, result.repo.display, result.detail)
 			pushed++
 		}
 	}
-	renderSummary(a,
-		summaryCount{label: "pushed", value: pushed, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	return status
+	summary(pushed, upToDate, 0, failed)
+	return failureCode(failed)
+}
+
+type pushResult struct {
+	repo     repo
+	out      string
+	err      error
+	detail   string
+	upToDate bool
+}
+
+// describePush reads the ref line of git push --porcelain:
+// "<flag>\t<from>:<to>\t<summary>".
+func describePush(a *app, dir, output string) (detail string, upToDate bool) {
+	for _, line := range splitLines(output) {
+		fields := strings.SplitN(line, "\t", 3)
+		if len(fields) != 3 || len(fields[0]) != 1 {
+			continue
+		}
+		_, ref, ok := strings.Cut(fields[1], ":")
+		if !ok {
+			continue
+		}
+		branch := strings.TrimPrefix(ref, "refs/heads/")
+		switch fields[0] {
+		case "=":
+			return "", true
+		case "*":
+			return "pushed new branch " + branch, false
+		case "+":
+			return "force-pushed " + branch, false
+		}
+		if commits := rangeCommitCount(a, dir, fields[2]); commits > 0 {
+			return fmt.Sprintf("pushed %s to %s", countOf(commits, "commit", "commits"), branch), false
+		}
+		return "pushed to " + branch, false
+	}
+	return "pushed", false
+}
+
+// readablePushOutput drops the machine-readable parts of a failed porcelain push.
+func readablePushOutput(output string) string {
+	lines := []string{}
+	for _, line := range splitLines(output) {
+		if line != "Done" {
+			lines = append(lines, strings.ReplaceAll(line, "\t", " "))
+		}
+	}
+	return strings.Join(lines, "\n")
 }

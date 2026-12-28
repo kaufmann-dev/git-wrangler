@@ -149,7 +149,7 @@ func TestHistoryRewriteTargetsSharedHistoryOnce(t *testing.T) {
 	t.Chdir(filepath.Dir(repoDir))
 
 	stdout, stderr, err := runRealCLIForTest([]string{"rewrite-authors", "--name", "New", "--email", "new@example.test", "--no-fetch", "--yes"})
-	if err != nil || !strings.Contains(stdout, "1 rewritten, 0 skipped, 0 failed") {
+	if err != nil || !strings.Contains(stdout, "1 rewritten, 0 unchanged, 0 failed") {
 		t.Fatalf("shared history was not rewritten once: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
 	if stdout, stderr, err := runRealCLIForTest([]string{"rollback-rewrites", "--yes"}); err != nil {

@@ -43,17 +43,22 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 		subject string
 		output  string
 	}
-	status := 0
+	summary := func(reset, upToDate, skipped, failed int) {
+		renderSummary(a, changedCount(a, "reset", reset), unchangedCount(a, "up to date", upToDate), skippedCount(a, skipped), failedCount(a, failed))
+	}
+	upToDate := 0
 	applies := []resetApply{}
 	skips := []resetSkip{}
 	failures := []resetFailure{}
 	progress := newProgress(a, "Preparing resets", len(repos))
 	for _, r := range repos {
+		if a.ctx.Err() != nil {
+			break
+		}
 		progress.start(r.display)
 		branchOut, err := a.git.CurrentBranch(a.ctx, r.dir)
 		if err != nil {
 			failures = append(failures, resetFailure{subject: r.display + ": could not determine current branch", output: err.Error()})
-			status = 1
 			progress.advance(r.display)
 			continue
 		}
@@ -65,7 +70,6 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 		}
 		if out, err := captureRemoteGitWithRetry(a, r.dir, nil, "fetch", "--prune", "origin"); err != nil {
 			failures = append(failures, resetFailure{subject: r.display + ": fetch failed", output: outputOrError(out, err)})
-			status = 1
 			progress.advance(r.display)
 			continue
 		}
@@ -77,28 +81,25 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 		ahead, err := a.git.Stdout(a.ctx, r.dir, nil, "rev-list", "--count", "origin/"+branch+".."+branch)
 		if err != nil {
 			failures = append(failures, resetFailure{subject: r.display + ": could not calculate ahead count", output: err.Error()})
-			status = 1
 			progress.advance(r.display)
 			continue
 		}
 		behind, err := a.git.Stdout(a.ctx, r.dir, nil, "rev-list", "--count", branch+"..origin/"+branch)
 		if err != nil {
 			failures = append(failures, resetFailure{subject: r.display + ": could not calculate behind count", output: err.Error()})
-			status = 1
 			progress.advance(r.display)
 			continue
 		}
 		ahead = strings.TrimSpace(ahead)
 		behind = strings.TrimSpace(behind)
 		if ahead == "0" && behind == "0" {
-			skips = append(skips, resetSkip{repo: r.display, reason: "already up to date"})
+			upToDate++
 			progress.advance(r.display)
 			continue
 		}
 		dirty, err := a.git.StatusPorcelain(a.ctx, r.dir)
 		if err != nil {
 			failures = append(failures, resetFailure{subject: r.display + ": could not inspect working tree", output: err.Error()})
-			status = 1
 			progress.advance(r.display)
 			continue
 		}
@@ -106,6 +107,9 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 		progress.advance(r.display)
 	}
 	finishProgressBeforeOutput(progress)
+	if interrupted(a) {
+		return 1
+	}
 	for _, failure := range failures {
 		renderErrorBlock(a, failure.subject, failure.output)
 	}
@@ -113,12 +117,8 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 		renderStatusLine(a, a.stdout, statusSkip, skip.repo, skip.reason)
 	}
 	if len(applies) == 0 {
-		renderSummary(a,
-			summaryCount{label: "reset", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: len(skips), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: len(failures), color: a.ui.Red},
-		)
-		return status
+		summary(0, upToDate, len(skips), len(failures))
+		return failureCode(len(failures))
 	}
 	tableRows := make([][]string, 0, len(applies))
 	for _, apply := range applies {
@@ -130,42 +130,44 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	}
 	renderTable(a, []tableColumn{{header: "Repository"}, {header: "Branch"}, {header: "Ahead"}, {header: "Behind"}, {header: "Dirty"}}, tableRows)
 	fmt.Fprintln(a.stdout)
-	renderWarning(a, fmt.Sprintf("This will hard reset %d repositories and discard local commits or working tree changes.", len(applies)))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with reset for %d repositories?", len(applies)))
+	renderWarning(a, fmt.Sprintf("This will hard reset %s and discard local commits or working tree changes.", repositoryCount(len(applies))))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with reset for %s?", repositoryCount(len(applies))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderSummary(a,
-			summaryCount{label: "reset", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: len(applies) + len(skips), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: len(failures), color: a.ui.Red},
-		)
-		return status
+		renderDeclined(a)
+		summary(0, upToDate, len(skips)+len(applies), len(failures))
+		return failureCode(len(failures))
 	}
-	reset := 0
-	applyFailures := []resetFailure{}
+	type resetResult struct {
+		apply resetApply
+		out   string
+		err   error
+	}
+	results := make([]resetResult, 0, len(applies))
 	applyProgress := newProgress(a, "Resetting repositories", len(applies))
 	for _, apply := range applies {
-		r := apply.repo
-		branch := apply.branch
-		applyProgress.start(r.display)
-		if out, err := a.git.Capture(a.ctx, r.dir, nil, "reset", "--hard", "origin/"+branch); err == nil {
-			reset++
-		} else {
-			applyFailures = append(applyFailures, resetFailure{subject: r.display + ": reset failed", output: outputOrError(out, err)})
-			status = 1
-		}
-		applyProgress.advance(r.display)
+		applyProgress.start(apply.repo.display)
+		out, err := a.git.Capture(a.ctx, apply.repo.dir, nil, "reset", "--hard", "origin/"+apply.branch)
+		results = append(results, resetResult{apply: apply, out: out, err: err})
+		applyProgress.advance(apply.repo.display)
 	}
 	finishProgressBeforeOutput(applyProgress)
-	for _, failure := range applyFailures {
-		renderErrorBlock(a, failure.subject, failure.output)
+	if interrupted(a) {
+		return 1
 	}
-	renderSummary(a,
-		summaryCount{label: "reset", value: reset, color: a.ui.Green},
-		summaryCount{label: "skipped", value: len(skips), color: a.ui.Yellow},
-		summaryCount{label: "failed", value: len(failures) + len(applyFailures), color: a.ui.Red},
-	)
-	return status
+	reset, failed := 0, len(failures)
+	for _, result := range results {
+		name, branch := result.apply.repo.display, result.apply.branch
+		if result.err != nil {
+			renderErrorBlock(a, name+": reset failed", outputOrError(result.out, result.err))
+			failed++
+			continue
+		}
+		renderChanged(a, name, fmt.Sprintf("reset %s to origin/%s", branch, branch))
+		reset++
+	}
+	summary(reset, upToDate, len(skips), failed)
+	return failureCode(failed)
 }

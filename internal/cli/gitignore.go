@@ -54,16 +54,16 @@ func runFixGitignore(a *app, cmd *cobra.Command, args []string) int {
 	if interrupted(a) {
 		return 1
 	}
-	status := 0
+	summary := func(updated, unchanged, skipped, failed int) {
+		renderSummary(a, changedCount(a, "updated", updated), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+	}
 	applies := []gitignoreScan{}
-	unchanged := 0
-	scanFailed := 0
+	unchanged, failed := 0, 0
 	for _, scan := range scans {
 		r := scan.repo
 		if scan.err != nil {
 			renderErrorBlock(a, r.display+": could not scan .gitignore candidates", scan.err.Error())
-			status = 1
-			scanFailed++
+			failed++
 			continue
 		}
 		added := scan.added
@@ -76,58 +76,33 @@ func runFixGitignore(a *app, cmd *cobra.Command, args []string) int {
 			unchanged++
 		}
 	}
-	renderSummary(a,
-		summaryCount{label: "with changes", value: len(applies), color: a.ui.Yellow},
-		summaryCount{label: "unchanged", value: unchanged, color: a.ui.Green},
-		summaryCount{label: "failed", value: scanFailed, color: a.ui.Red},
-	)
 	if len(applies) == 0 {
-		return status
+		summary(0, unchanged, 0, failed)
+		return failureCode(failed)
 	}
-	renderWarning(a, fmt.Sprintf("This operation will modify .gitignore in %d repositories.", len(applies)))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Apply .gitignore updates for %d repositories?", len(applies)))
+	renderWarning(a, fmt.Sprintf("This operation will modify .gitignore in %s.", repositoryCount(len(applies))))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Apply .gitignore updates for %s?", repositoryCount(len(applies))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderSummary(a,
-			summaryCount{label: "updated", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: len(applies), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: scanFailed, color: a.ui.Red},
-		)
-		return status
+		renderDeclined(a)
+		summary(0, unchanged, len(applies), failed)
+		return failureCode(failed)
 	}
 	updated := 0
-	applyFailed := 0
-	progress := newProgress(a, "Applying .gitignore updates", len(applies))
-	type applyError struct {
-		subject string
-		output  string
-	}
-	applyErrors := []applyError{}
 	for _, apply := range applies {
-		r := apply.repo
-		progress.start(r.display)
-		if err := appendGitignoreEntries(filepath.Join(r.dir, ".gitignore"), apply.added); err != nil {
-			progress.advance(r.display)
-			applyErrors = append(applyErrors, applyError{subject: r.display + ": could not update .gitignore", output: err.Error()})
-			status = 1
-			applyFailed++
+		name := apply.repo.display
+		if err := appendGitignoreEntries(filepath.Join(apply.repo.dir, ".gitignore"), apply.added); err != nil {
+			renderErrorBlock(a, name+": could not update .gitignore", err.Error())
+			failed++
 			continue
 		}
+		renderChanged(a, name, "added "+countOf(len(apply.added), "entry", "entries"))
 		updated++
-		progress.advance(r.display)
 	}
-	finishProgressBeforeOutput(progress)
-	for _, err := range applyErrors {
-		renderErrorBlock(a, err.subject, err.output)
-	}
-	renderSummary(a,
-		summaryCount{label: "updated", value: updated, color: a.ui.Green},
-		summaryCount{label: "skipped", value: 0, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: scanFailed + applyFailed, color: a.ui.Red},
-	)
-	return status
+	summary(updated, unchanged, 0, failed)
+	return failureCode(failed)
 }
 
 type gitignoreInventoryEntry struct {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,7 +54,7 @@ func TestLicenseEverySupportedTypeWritesLicense(t *testing.T) {
 			} else if strings.Contains(text, "Ada Lovelace") {
 				t.Fatalf("holder-free license %s used --name:\n%s", template.id, text)
 			}
-			if !strings.Contains(stdout.String(), "Summary: 1 created, 0 overwritten, 0 skipped, 0 failed") {
+			if !strings.Contains(stdout.String(), "OK repo: created LICENSE\nSummary: 1 created, 0 overwritten, 0 failed") {
 				t.Fatalf("missing summary:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
 			}
 		})
@@ -154,7 +155,10 @@ func TestLicenseOverwriteConfirmationIsAggregate(t *testing.T) {
 	if strings.Count(stderr.String(), "Overwrite existing LICENSE files in 2 repositories?") != 1 {
 		t.Fatalf("expected one aggregate confirmation:\n%s", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 created, 0 overwritten, 2 skipped, 0 failed") {
+	if names := columnValues(stdout.String()); !slices.Equal(names, []string{"one", "two"}) {
+		t.Fatalf("repositories listed before the prompt = %v:\n%s", names, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "SKIP declined: existing LICENSE files were kept\nSummary: 0 created, 0 overwritten, 2 skipped, 0 failed") {
 		t.Fatalf("missing declined summary:\n%s", stdout.String())
 	}
 
@@ -164,7 +168,7 @@ func TestLicenseOverwriteConfirmationIsAggregate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("overwrite --yes returned error: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 created, 2 overwritten, 0 skipped, 0 failed") {
+	if want := "OK one: replaced LICENSE\nOK two: replaced LICENSE\nSummary: 0 created, 2 overwritten, 0 failed\n"; stdout.String() != want {
 		t.Fatalf("missing overwrite summary:\n%s", stdout.String())
 	}
 }
@@ -197,7 +201,7 @@ func TestLicenseRemoveDeletesOnlyExactLicense(t *testing.T) {
 			t.Fatalf("%s was removed: %v", name, statErr)
 		}
 	}
-	if !strings.Contains(stdout.String(), "Summary: 1 removed, 0 skipped, 0 failed") {
+	if !strings.Contains(stdout.String(), "Summary: 1 removed, 0 unchanged, 0 failed") {
 		t.Fatalf("unexpected removal summary:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
 	}
 }
@@ -220,7 +224,10 @@ func TestLicenseRemoveConfirmationIsAggregate(t *testing.T) {
 	if strings.Count(stderr.String(), "Remove LICENSE files from 2 repositories?") != 1 {
 		t.Fatalf("expected one aggregate confirmation:\n%s", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 removed, 2 skipped, 0 failed") {
+	if names := columnValues(stdout.String()); !slices.Equal(names, []string{"one", "two"}) {
+		t.Fatalf("repositories listed before the prompt = %v:\n%s", names, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Summary: 0 removed, 0 unchanged, 2 skipped, 0 failed") {
 		t.Fatalf("unexpected declined summary:\n%s", stdout.String())
 	}
 	for _, name := range []string{"one", "two"} {
@@ -235,7 +242,7 @@ func TestLicenseRemoveConfirmationIsAggregate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("confirmed removal returned error: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 2 removed, 0 skipped, 0 failed") {
+	if want := "OK one: removed LICENSE\nOK two: removed LICENSE\nSummary: 2 removed, 0 unchanged, 0 failed\n"; stdout.String() != want {
 		t.Fatalf("unexpected confirmed summary:\n%s", stdout.String())
 	}
 }
@@ -253,7 +260,7 @@ func TestLicenseRemoveMissingFileSkipsWithoutConfirmation(t *testing.T) {
 	if strings.Contains(stderr.String(), "Remove LICENSE files") {
 		t.Fatalf("missing LICENSE prompted for confirmation:\n%s", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "SKIP repo: LICENSE does not exist") || !strings.Contains(stdout.String(), "Summary: 0 removed, 1 skipped, 0 failed") {
+	if stdout.String() != "Summary: 0 removed, 1 unchanged, 0 failed\n" {
 		t.Fatalf("unexpected missing LICENSE output:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
 	}
 }
@@ -309,7 +316,7 @@ func TestLicenseRemoveRequiresConfirmationAndRejectsDirectory(t *testing.T) {
 		if err == nil || !strings.Contains(stderr.String(), "LICENSE is a directory, not a file") {
 			t.Fatalf("directory removal error = %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 		}
-		if !strings.Contains(stdout.String(), "Summary: 0 removed, 0 skipped, 1 failed") {
+		if !strings.Contains(stdout.String(), "Summary: 0 removed, 0 unchanged, 1 failed") {
 			t.Fatalf("unexpected directory summary:\n%s", stdout.String())
 		}
 		if info, statErr := os.Stat(filepath.Join(repoDir, "LICENSE")); statErr != nil || !info.IsDir() {

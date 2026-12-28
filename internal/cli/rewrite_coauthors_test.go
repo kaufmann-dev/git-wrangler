@@ -98,7 +98,7 @@ func TestRewriteCoauthorsHistoryAndSharedBaselineRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no-candidate remove failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "0 commit messages rewritten, 0 repositories updated, 1 skipped, 0 failed") {
+	if !strings.Contains(stdout, "0 commit messages rewritten, 0 repositories updated, 1 unchanged, 0 failed") {
 		t.Fatalf("no-candidate summary missing:\n%s", stdout)
 	}
 
@@ -110,7 +110,7 @@ func TestRewriteCoauthorsHistoryAndSharedBaselineRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replace failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "Summary: 1 commit messages rewritten, 1 repositories updated, 0 skipped, 0 failed") {
+	if !strings.Contains(stdout, "Summary: 1 commit message rewritten, 1 repository updated, 0 unchanged, 0 failed") {
 		t.Fatalf("replace summary missing:\n%s", stdout)
 	}
 	messages := commitMessagesForTest(t, repoDir)
@@ -195,7 +195,7 @@ func TestRewriteCoauthorsRemoveAndReplaceIncludeMergeCommits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("remove failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "Summary: 1 commit messages rewritten, 1 repositories updated, 0 skipped, 0 failed") {
+	if !strings.Contains(stdout, "Summary: 1 commit message rewritten, 1 repository updated, 0 unchanged, 0 failed") {
 		t.Fatalf("remove summary missing:\n%s", stdout)
 	}
 	merge := strings.TrimSpace(runGitForTest(t, repoDir, "log", "-1", "--format=%B"))

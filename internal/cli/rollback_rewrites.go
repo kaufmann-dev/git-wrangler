@@ -74,9 +74,10 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 
-	status := 0
-	skipped := 0
-	failed := 0
+	summary := func(rolledBack, unchanged, skipped, failed int) {
+		renderSummary(a, changedCount(a, "rolled back", rolledBack), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+	}
+	unchanged, failed := 0, 0
 	candidates := []rollbackRewriteCandidate{}
 	totalKnown := 0
 	totalUnbaselined := 0
@@ -85,12 +86,11 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 	for _, scan := range scans {
 		if scan.err != nil {
 			renderErrorBlock(a, scan.repo.display+": "+scan.errLabel, scan.err.Error())
-			status = 1
 			failed++
 			continue
 		}
 		if !scan.hasHead || scan.noBaseline || scan.affectedBranches == 0 {
-			skipped++
+			unchanged++
 			continue
 		}
 		candidates = append(candidates, rollbackRewriteCandidate{
@@ -104,32 +104,20 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 		totalReplayBranches += scan.replayBranches
 	}
 	if len(candidates) == 0 {
-		renderSummary(a,
-			summaryCount{label: "with rollback", value: 0, color: a.ui.Yellow},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
+		summary(0, unchanged, 0, failed)
+		return failureCode(failed)
 	}
 	renderRollbackRewritePlan(a, candidates, totalKnown, totalUnbaselined, totalAffectedBranches, totalReplayBranches)
-	renderSummary(a,
-		summaryCount{label: "with rollback", value: len(candidates), color: a.ui.Yellow},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	renderWarning(a, fmt.Sprintf("This rollback rewrites local branch history in %d repositories. Replayed commits may get new hashes or lose signatures.", len(candidates)))
+	renderWarning(a, fmt.Sprintf("This rollback rewrites local branch history in %s. Replayed commits may get new hashes or lose signatures.", repositoryCount(len(candidates))))
 	renderWarning(a, "Rollback is local-only. Propagate restored history with git-wrangler push --force.")
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rollback for %d repositories?", len(candidates)))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rollback for %s?", repositoryCount(len(candidates))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderSummary(a,
-			summaryCount{label: "rolled back", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped + len(candidates), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
+		renderDeclined(a)
+		summary(0, unchanged, len(candidates), failed)
+		return failureCode(failed)
 	}
 
 	applies := make([]rollbackRewriteApply, 0, len(candidates))
@@ -146,23 +134,18 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 	rolledBack := 0
-	applyFailed := 0
 	for _, result := range results {
 		r := result.apply.candidate.repo
 		if result.err == nil {
+			renderChanged(a, r.display, "restored "+countOf(affectedBranchCount(result.apply.candidate.branches), "branch", "branches"))
 			rolledBack++
 			continue
 		}
 		renderErrorBlock(a, r.display+": rollback failed", result.err.Error())
-		status = 1
-		applyFailed++
+		failed++
 	}
-	renderSummary(a,
-		summaryCount{label: "rolled back", value: rolledBack, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed + applyFailed, color: a.ui.Red},
-	)
-	return status
+	summary(rolledBack, unchanged, 0, failed)
+	return failureCode(failed)
 }
 
 func scanRollbackRewriteRepo(a *app, r repo) rollbackRewriteScan {

@@ -23,7 +23,7 @@ func TestRenameBranchDeclineSkipsWithoutMutation(t *testing.T) {
 	if mutations != 0 {
 		t.Fatalf("branch rename ran after declined confirmation: %d", mutations)
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 renamed, 1 skipped, 0 failed") {
+	if !strings.Contains(stdout.String(), "Summary: 0 renamed, 0 unchanged, 1 skipped, 0 failed") {
 		t.Fatalf("missing decline summary:\nstdout:%s\nstderr:%s", stdout.String(), stderr.String())
 	}
 }
@@ -42,7 +42,7 @@ func TestRenameBranchYesAppliesAfterPreview(t *testing.T) {
 	if mutations != 1 {
 		t.Fatalf("branch rename calls = %d, want 1", mutations)
 	}
-	for _, want := range []string{"Repository", "Old branch", "New branch", "Summary: 1 renamed, 0 skipped, 0 failed"} {
+	for _, want := range []string{"Repository", "Old branch", "New branch", "OK repo: renamed master to main", "Summary: 1 renamed, 0 unchanged, 0 failed"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("missing %q in preview/output:\nstdout:%s\nstderr:%s", want, stdout.String(), stderr.String())
 		}

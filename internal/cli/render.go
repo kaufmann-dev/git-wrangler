@@ -10,9 +10,34 @@ import (
 )
 
 type summaryCount struct {
-	label string
-	value int
-	color string
+	label    string
+	value    int
+	color    string
+	hideZero bool
+}
+
+func changedCount(a *app, label string, value int) summaryCount {
+	return summaryCount{label: label, value: value, color: a.ui.Green}
+}
+
+// unchangedCount counts repositories that had nothing to do. They are not listed.
+func unchangedCount(a *app, label string, value int) summaryCount {
+	return summaryCount{label: label, value: value, color: a.ui.Muted}
+}
+
+// skippedCount counts SKIP lines and repositories of a declined confirmation.
+func skippedCount(a *app, value int) summaryCount {
+	return summaryCount{label: "skipped", value: value, color: a.ui.Yellow, hideZero: true}
+}
+
+func failedCount(a *app, value int) summaryCount {
+	return summaryCount{label: "failed", value: value, color: a.ui.Red}
+}
+
+// targetRow names one repository that a confirmation is about.
+type targetRow struct {
+	name    string
+	commits int
 }
 
 type keyValueRow struct {
@@ -39,16 +64,61 @@ const (
 )
 
 func renderSummary(a *app, counts ...summaryCount) {
-	fmt.Fprint(a.stdout, "Summary:")
-	for i, count := range counts {
-		if i == 0 {
-			fmt.Fprint(a.stdout, " ")
-		} else {
-			fmt.Fprint(a.stdout, ", ")
+	parts := make([]string, 0, len(counts))
+	for _, count := range counts {
+		if count.value == 0 && count.hideZero {
+			continue
 		}
-		fmt.Fprintf(a.stdout, "%s%d%s %s", count.color, count.value, a.ui.Reset, count.label)
+		parts = append(parts, fmt.Sprintf("%s%d%s %s", countColor(a, count.value, count.color), count.value, a.ui.Reset, count.label))
 	}
+	fmt.Fprintf(a.stdout, "Summary: %s\n", strings.Join(parts, ", "))
+}
+
+// countColor dims zeros, so that "0 failed" does not look like a failure.
+func countColor(a *app, value int, color string) string {
+	if value == 0 {
+		return a.ui.Muted
+	}
+	return color
+}
+
+func countOf(count int, singular, pluralForm string) string {
+	return fmt.Sprintf("%d %s", count, plural(count, singular, pluralForm))
+}
+
+func repositoryCount(count int) string {
+	return countOf(count, "repository", "repositories")
+}
+
+// renderChanged reports one repository that the command changed.
+func renderChanged(a *app, name, detail string) {
+	renderStatusLine(a, a.stdout, statusOK, name, detail)
+}
+
+func renderDeclined(a *app) {
+	renderStatusLine(a, a.stdout, statusSkip, "declined", "nothing was changed")
+}
+
+// renderTargets names the repositories a following confirmation is about.
+func renderTargets(a *app, rows []targetRow) {
+	columns := []tableColumn{{header: "Repository"}}
+	if len(rows) > 0 && rows[0].commits > 0 {
+		columns = append(columns, tableColumn{header: "Commits"})
+	}
+	cells := make([][]string, 0, len(rows))
+	for _, row := range rows {
+		cells = append(cells, []string{row.name, fmt.Sprintf("%d", row.commits)})
+	}
+	renderTable(a, columns, cells)
 	fmt.Fprintln(a.stdout)
+}
+
+func repositoryTargets(repos []repo) []targetRow {
+	rows := make([]targetRow, 0, len(repos))
+	for _, r := range repos {
+		rows = append(rows, targetRow{name: r.display})
+	}
+	return rows
 }
 
 func renderStatusLine(a *app, stream io.Writer, state statusState, subject, detail string) {

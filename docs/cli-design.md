@@ -45,7 +45,7 @@ Color supports meaning but never carries meaning alone:
 - Yellow: skip, dirty state, warning, or user-declined no-op.
 - Red: error, failed check, behind state, or destructive warning.
 - Cyan: informational values such as ahead counts, auth source, current branch, or active target.
-- Dim: secondary or absent values such as `no remote`, `<unset>`, or `not configured`, using the ANSI dim attribute so terminals fade their own foreground color.
+- Dim: secondary or absent values such as `no remote`, `<unset>`, `not configured`, unchanged counts, or zero counts, using the ANSI dim attribute so terminals fade their own foreground color.
 - Bold blue: repository names in multi-line repo blocks when it improves scanning.
 
 Semantic colors use basic ANSI codes so terminal themes control the exact values. Custom truecolor palettes exist only for data visualization (activity calendar cells, log type colors) and adapt to the detected terminal background (OSC 11 query, then `COLORFGBG`, defaulting to dark). Only commands that use such a palette may query the terminal, because the answer costs a round trip.
@@ -68,9 +68,18 @@ Interactive progress is transient: closing it erases the line, so only results s
 
 Call `finishProgressBeforeOutput` or rely on worker helpers that close progress before printing durable output. Code that prints on its own while a progress line may be open must write through `progressClosingWriter`. Do not print tables, previews, summaries, repo blocks, warnings, prompts, or error blocks while progress is active.
 
+## Per-Repository Results
+
+Report what changed, not what did not:
+
+- Changed: one `OK <repository>: <what changed>` line per repository on stdout, such as `OK api: pushed 3 commits to main`.
+- Nothing to do: no line, only a count in the summary, named `up to date`, `unchanged`, `clean`, or `already present`.
+- `SKIP`: only when the user may want to act, such as a detached HEAD or an existing `LICENSE`, or when they declined.
+- Failed: an error block on stderr.
+
 ## Tables
 
-Use tables only for comparable dense data: `status`, reset previews, and `doctor` checks.
+Use tables only for comparable dense data: `status`, reset previews, confirmation targets, and `doctor` checks.
 
 Tables must use ANSI-aware width calculation. Do not hard-code separator lines in command files. Avoid heavy borders unless the project explicitly chooses them.
 
@@ -94,44 +103,43 @@ Missing required values prompt by default when prompting is available and fail o
 
 Guided commands use command-local `--guided` to prompt for every command-specific behavior option, including targeting and fetch behavior. They never prompt for or summarize meta flags such as `--help`, `--version`, `--guided`, `--yes`, or `--json`. Guided answers are applied through Cobra flag setters, and the selected configuration is summarized on stderr before normal validation and execution. `--guided` requires prompting availability and cannot be combined with `--json`.
 
+Never ask for a confirmation without naming the affected repositories on stdout first. Commands without a preview of their own use `renderTargets`, and only when a prompt follows; with `--yes`, the `OK` lines name them.
+
 Multi-repository commands ask at most one confirmation for the candidate set. A confirmation reached without prompting availability fails nonzero and tells the user to pass `--yes`.
 
-A declined confirmation before mutation is a successful skip/no-op. It should be counted in the summary, not treated as a failure.
+A declined confirmation before mutation is a successful skip/no-op. Print one `SKIP` line saying that nothing was changed and count the candidates as skipped in the summary; do not treat it as a failure.
 
 ## Summaries
 
-Every bulk human command ends with `Summary:` on stdout. Use a consistent count order per command. Color numeric/state values, not punctuation.
+Every bulk human command ends with exactly one `Summary:` line on stdout, including failures from earlier phases such as scanning. Use a consistent count order per command. Color numeric/state values, not punctuation, and dim zero counts so that `0 failed` never looks like a failure. Leave out `skipped` when it is 0; always show the other counts.
 
-Preferred count orders:
+Count orders:
 
 - `status`: clean, dirty, behind, no remote, failed.
 - `activity`: commits, repositories, failed.
-- `pull`: updated, skipped, failed.
-- `fetch`: fetched, failed.
-- `push`: pushed, skipped, failed.
-- `clone`: cloned, skipped, failed.
+- `pull`: updated, up to date, failed.
+- `fetch`: updated, up to date, failed.
+- `push`: pushed, up to date, skipped, failed.
+- `clone`: cloned, already present, failed.
 - `log`: commits, repositories, failed.
-- `commit`: committed, skipped, failed.
-- `fix-gitignore`: with changes, unchanged, failed; then updated, skipped, failed after apply.
-- `license`: created, overwritten, skipped, failed; `license remove`: removed, skipped, failed.
-- `rename-branch`: renamed, skipped, failed.
-- `reset`: reset, skipped, failed.
+- `commit`: committed, unchanged, skipped, failed.
+- `fix-gitignore`: updated, unchanged, skipped, failed.
+- `license`: created, overwritten, skipped, failed; `license remove`: removed, unchanged, skipped, failed.
+- `rename-branch`: renamed, unchanged, skipped, failed.
+- `reset`: reset, up to date, skipped, failed.
 - `review`: with changes, clean, comparison unavailable, failed.
-- `untrack`: with tracked ignored files, unchanged, failed; then updated, skipped, failed after apply.
+- `untrack`: updated, unchanged, skipped, failed.
 - `remove-secrets`: rewritten, clean, skipped, failed.
-- `rewrite-authors`: rewritten, skipped, failed.
-- `rewrite-coauthors`: commit messages rewritten, repositories updated, skipped, failed.
-- `rewrite-commits`: commit messages rewritten, repositories updated, failed.
-- `rewrite-dates`: rewritten, skipped, failed.
-- `rewrite-hours`: rewritten, skipped, failed.
-- `rollback-rewrites`: rolled back, skipped, failed.
+- `rewrite-authors`, `rewrite-dates`, `rewrite-hours`: rewritten, unchanged, skipped, failed.
+- `rewrite-coauthors`, `rewrite-commits`: commit messages rewritten, repositories updated, unchanged, skipped, failed.
+- `rollback-rewrites`: rolled back, unchanged, skipped, failed.
 - `rename-repo`: renamed, description updated, skipped, failed.
 
 ## Per-Command Output Contract
 
 ### `status`
 
-Refresh `origin` first unless `--no-fetch` is set, then show progress while checking repositories. Print one dense table with `Repository`, `State`, and `Tracking`, followed by the standard summary. Rows with fetch or inspection failures should show `ERROR` where possible, with details on stderr. JSON mode keeps fetch failures in repository rows and keeps stderr empty.
+Refresh `origin` first unless `--no-fetch` is set, then show progress while checking repositories. Print one dense table with `Repository`, `State`, and `Tracking`, followed by the standard summary. Every repository keeps a row, with problems first: failed, then dirty, ahead, behind, or not comparable with origin, then clean and up to date, alphabetical within each group. Rows with fetch or inspection failures should show `ERROR` where possible, with details on stderr. JSON mode keeps discovery order, keeps fetch failures in repository rows, and keeps stderr empty.
 
 ### `activity`
 
@@ -143,35 +151,37 @@ Show `Scanning log` progress without fetching. After progress closes, print fall
 
 ### `pull`, `fetch`, and `push`
 
-Show one progress line. Suppress routine per-repo success lines. Print actionable skips such as already up to date or nothing to push. Print failures as error blocks. End with a summary.
+Show one progress line, then `OK` lines such as `pulled 3 commits`, `2 refs updated`, `pushed 3 commits to main`, `pushed new branch main`, or `force-pushed main`. Repositories that are up to date are only counted. Print failures as error blocks. End with a summary.
 
-`push --force-unsafe` remains sequential after one confirmation but uses the same summary style.
+Detect changes from Git state, not from its wording: `pull` compares HEAD before and after, and `push` reads `--porcelain` flags.
+
+`push --force-unsafe` lists its repositories, asks once, and remains sequential.
 
 ### `clone`
 
-Show GitHub auth source once when auth is used. When secure credential storage is unavailable, hide backend errors and direct authenticated cloning to `GIT_WRANGLER_GITHUB_TOKEN`; public cloning continues without auth. Clone sequentially. Empty repository listings are successful no-ops with a zero summary. Print existing-directory skips and failures. Suppress routine cloned lines for large runs; one or two individual success lines are acceptable. End with `cloned`, `skipped`, and `failed`.
+Show GitHub auth source once when auth is used. When secure credential storage is unavailable, hide backend errors and direct authenticated cloning to `GIT_WRANGLER_GITHUB_TOKEN`; public cloning continues without auth. Clone sequentially. Empty repository listings are successful no-ops with a zero summary. Print an `OK` line per clone, count directories that already exist, and print failures.
 
 ### `commit`
 
-Prepare AI commit context with progress. Before network calls, print a data-send notice containing endpoint, model, repository count, automatic bounded context, computed API batch count, content description, and secret handling. When `--coauthor` is present, state that coauthor identities are appended locally and never sent to the endpoint. Prompt on stderr. Show API progress with inline retry/detail text, then commit creation progress. Print only failures/skips plus summary unless there is a single small success surface.
+Prepare AI commit context with progress. Before network calls, print a data-send notice containing endpoint, model, repository count, automatic bounded context, computed API batch count, content description, and secret handling. When `--coauthor` is present, state that coauthor identities are appended locally and never sent to the endpoint. List the repositories, then prompt on stderr. Show API progress with inline retry/detail text, then commit creation progress. Print the subject of each new commit, failures, and the summary.
 
 ### `fix-gitignore`
 
-Scan first with embedded `github/gitignore` templates selected from detected languages, project markers, and global editor/OS/tool templates. Print candidate repo blocks only for proposed additions that match existing paths and are not already ignored. Count clean/no-change repositories in the scan summary. Prompt once, apply `.gitignore` edits with progress, then print the apply summary. Do not stage files or create commits.
+Scan first with embedded `github/gitignore` templates selected from detected languages, project markers, and global editor/OS/tool templates. Print candidate repo blocks only for proposed additions that match existing paths and are not already ignored. Prompt once, apply `.gitignore` edits, then print results and the summary. Do not stage files or create commits.
 
 ### `license`
 
-Require an explicit license type in noninteractive add/replace runs and prompt for it in interactive/guided runs. Copyright-bearing templates require a holder name and use `--year`; holder-free templates ignore `--name`. Print conflicts, skips, and failures. Suppress routine success lines. `--overwrite` prompts once for existing files. Summarize `created`, `overwritten`, `skipped`, and `failed`.
+Require an explicit license type in noninteractive add/replace runs and prompt for it in interactive/guided runs. Copyright-bearing templates require a holder name and use `--year`; holder-free templates ignore `--name`. Print created and replaced files, skips for existing files, and failures. `--overwrite` lists the repositories with existing files and prompts once; declining keeps those files but still creates missing ones.
 
-`license remove` targets only the root `LICENSE` entry. It prints missing files as skips, rejects directories and unsupported filesystem entries, warns and prompts once for all removal candidates unless `--yes` is set, and suppresses routine success lines. A declined removal counts every candidate as skipped. Summarize `removed`, `skipped`, and `failed`.
+`license remove` targets only the root `LICENSE` entry. It counts missing files as unchanged, rejects directories and unsupported filesystem entries, and lists, warns, and prompts once for all removal candidates unless `--yes` is set. A declined removal counts every candidate as skipped.
 
 ### `rename-branch`
 
-Progress while checking. Print skips for missing source branches or existing targets, print failures, preview candidates in a table, warn and prompt once, then apply with progress. Suppress successful rename spam and summarize.
+Progress while checking. Count repositories without the source branch as unchanged, with one `SKIP` line if none has it, because that is probably a typo. Print skips for existing target branches, print failures, preview candidates in a table, warn and prompt once, then apply with progress and summarize.
 
 ### `reset`
 
-Preparation progress completes before any preview. Print a reset table with repository, branch, ahead, behind, and dirty state for candidates. Print one destructive warning and one prompt. Apply with progress and summarize. Detached HEAD, missing upstream, and already-up-to-date states are skips.
+Preparation progress completes before any preview. Print a reset table with repository, branch, ahead, behind, and dirty state for candidates. Print one destructive warning and one prompt. Apply with progress and summarize. Detached HEAD and a missing remote counterpart are skips; repositories that are up to date are only counted.
 
 ### `review`
 
@@ -185,7 +195,7 @@ Origin is fetched first unless `--no-fetch` is set. Fetch failures retain availa
 
 ### `untrack`
 
-Scan first. Print candidate blocks only for repositories with tracked ignored files. Count missing `.gitignore` and no-match repositories. Prompt once, apply index removals with progress, and summarize. Do not create commits.
+Scan first. Print candidate blocks only for repositories with tracked ignored files. Count missing `.gitignore` and no-match repositories as unchanged. Prompt once, apply index removals with progress, and summarize. Do not create commits.
 
 ### `remove-secrets`
 
@@ -193,27 +203,27 @@ Validate configured extra path globs before dependency checks, fetches, scans, p
 
 ### `rewrite-authors`
 
-Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before the destructive notice, prompt, or mutation. `--no-fetch` prints a warning before continuing. `--rewrite-after` and `--rewrite-before` filter by current author date before preview and baseline capture. Print a concise destructive notice with repository count, new identity, and current author date filter. Warn and prompt once. Apply with progress. Suppress per-repo success lines, print origin-restore warnings and failures, and summarize.
+Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before the destructive notice, prompt, or mutation. `--no-fetch` prints a warning before continuing. `--rewrite-after` and `--rewrite-before` filter by current author date before preview and baseline capture. Print a concise destructive notice with repository count, new identity, and current author date filter, then list the repositories with their commit counts. Warn and prompt once. Apply with progress. Print results, origin-restore warnings, and failures, and summarize.
 
 ### `rewrite-commits`
 
-Validate AI settings, refresh `origin` unless `--no-fetch` is set, apply optional current-author-date bounds, then use phases for repository scanning, commit scanning, API requests, generated preview, destructive warning/prompt, and applying rewrites. Fetch failures stop before scanning or AI requests. `--no-fetch` prints a warning before scanning and before the normal AI data-send confirmation path. Out-of-range commits must not be included in AI context or API requests. Preserve the original final Git trailer block, including folding, order, and unrelated trailer keys, when merging each generated subject/body. `--remove-coauthors` removes only case-insensitive `Co-authored-by` entries from commits that otherwise receive a generated message. Retry details must stay inline or in clean progress logs, never interleaved with durable output. Keep the generated plan preview. Final success is aggregate.
+Validate AI settings, refresh `origin` unless `--no-fetch` is set, apply optional current-author-date bounds, then use phases for repository scanning, commit scanning, API requests, generated preview, destructive warning/prompt, and applying rewrites. Fetch failures stop before scanning or AI requests. `--no-fetch` prints a warning before scanning and before the normal AI data-send confirmation path. Out-of-range commits must not be included in AI context or API requests. Preserve the original final Git trailer block, including folding, order, and unrelated trailer keys, when merging each generated subject/body. `--remove-coauthors` removes only case-insensitive `Co-authored-by` entries from commits that otherwise receive a generated message. Retry details must stay inline or in clean progress logs, never interleaved with durable output. The data-send notice lists each repository with its number of commits. Keep the generated plan preview, and list the repositories with their commit counts before the rewrite prompt.
 
 ### `rewrite-coauthors`
 
-Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before scanning, preview, prompt, or mutation. Scan commits reachable from local branches, and apply optional current-author-date bounds. `add` excludes merges, Git-generated revert/reapply subjects, and autosquash markers; `replace` and `remove` rewrite every matching commit, including merges. `remove --trailer KEY` also drops non-coauthor trailers by case-insensitive key. Show one aggregate preview with repositories, affected messages, date filter, operation selectors, and, for `add`, skipped generated commits. Warn and prompt once. Apply local-branch-only rewrites with up to four workers, preserve unrelated trailers verbatim, restore `origin`, suppress routine success lines, and summarize `commit messages rewritten`, `repositories updated`, `skipped`, and `failed`.
+Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before scanning, preview, prompt, or mutation. Scan commits reachable from local branches, and apply optional current-author-date bounds. `add` excludes merges, Git-generated revert/reapply subjects, and autosquash markers; `replace` and `remove` rewrite every matching commit, including merges. `remove --trailer KEY` also drops non-coauthor trailers by case-insensitive key. Show one aggregate preview with repositories, affected messages, date filter, operation selectors, and, for `add`, skipped generated commits, then list the repositories with their commit counts. Warn and prompt once. Apply local-branch-only rewrites with up to four workers, preserve unrelated trailers verbatim, restore `origin`, and summarize.
 
 ### `rewrite-dates`
 
-Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before scanning, planning, preview, prompt, or mutation. `--no-fetch` prints a warning before scanning. Preparation progress completes before durable output. `--rewrite-after` and `--rewrite-before` filter by current author date, and omitted target bounds are inferred from selected current author dates. Rewrite preview starts with a global date-plan header containing repository count, selected commit count, target range, planning timezone, active days, rest days, forced-active days, final post-topology median/p90/maximum commits per active day, filters, frequency, spread, time window or day-of-week schedule, and seed source. Do not show fixed-threshold workload concepts such as `5+/day`. Candidate repo blocks show selected commits, planned range, timezone, compact current-to-new samples, and tag/signature warnings when detected. Warn and prompt once. Apply with progress and summarize `rewritten`, `skipped`, and `failed`.
+Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before scanning, planning, preview, prompt, or mutation. `--no-fetch` prints a warning before scanning. Preparation progress completes before durable output. `--rewrite-after` and `--rewrite-before` filter by current author date, and omitted target bounds are inferred from selected current author dates. Rewrite preview starts with a global date-plan header containing repository count, selected commit count, target range, planning timezone, active days, rest days, forced-active days, final post-topology median/p90/maximum commits per active day, filters, frequency, spread, time window or day-of-week schedule, and seed source. Do not show fixed-threshold workload concepts such as `5+/day`. Candidate repo blocks show selected commits, planned range, timezone, compact current-to-new samples, and tag/signature warnings when detected. Warn and prompt once. Apply with progress and summarize.
 
 ### `rewrite-hours`
 
-Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before scanning, planning, preview, prompt, or mutation. `--no-fetch` prints a warning before scanning. Preparation progress completes before durable output. `--rewrite-after` and `--rewrite-before` filter by current author date before day-of-week schedule filtering. Preview starts with an hour-plan header containing repository count, selected commit count, time window or day-of-week schedule, and planning timezone. Candidate repo blocks show only commits scheduled for rewriting, planned range, timezone, compact current-to-new samples, and tag/signature warnings when detected. Repositories with only unscheduled commits are skipped before prompting. Warn and prompt once when at least one repository has scheduled rewrites. Apply with progress and summarize `rewritten`, `skipped`, and `failed`.
+Refresh `origin` first unless `--no-fetch` is set. Fetch failures stop before scanning, planning, preview, prompt, or mutation. `--no-fetch` prints a warning before scanning. Preparation progress completes before durable output. `--rewrite-after` and `--rewrite-before` filter by current author date before day-of-week schedule filtering. Preview starts with an hour-plan header containing repository count, selected commit count, time window or day-of-week schedule, and planning timezone. Candidate repo blocks show only commits scheduled for rewriting, planned range, timezone, compact current-to-new samples, and tag/signature warnings when detected. Repositories with only unscheduled commits are counted as unchanged. Warn and prompt once when at least one repository has scheduled rewrites. Apply with progress and summarize.
 
 ### `rollback-rewrites`
 
-Do not fetch and do not require `git-filter-repo`. Preparation progress completes before durable output. Skip repositories with no shared baseline. Rollback preview starts with repositories, baselined commits, unbaselined commits on affected branches, affected branches, and branches replaying commits. Repo blocks list affected local branch refs and whether they restore directly or restore plus replay. Warn that rollback is local-only and remote propagation requires `git-wrangler push --force`. Prompt once. Apply with progress and summarize `rolled back`, `skipped`, and `failed`.
+Do not fetch and do not require `git-filter-repo`. Preparation progress completes before durable output. Count repositories with no shared baseline as unchanged. Rollback preview starts with repositories, baselined commits, unbaselined commits on affected branches, affected branches, and branches replaying commits. Repo blocks list affected local branch refs and whether they restore directly or restore plus replay. Warn that rollback is local-only and remote propagation requires `git-wrangler push --force`. Prompt once. Apply with progress and summarize.
 
 ### `info`
 

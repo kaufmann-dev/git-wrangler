@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	gitclient "github.com/kaufmann-dev/git-wrangler/internal/git"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -48,7 +49,7 @@ func runStatus(a *app, cmd *cobra.Command, args []string) int {
 	totalNoRemote := 0
 	totalFailed := 0
 	status := 0
-	tableRows := [][]string{}
+	var failedRows, attentionRows, cleanRows [][]string
 
 	type statusResult struct {
 		repo repo
@@ -68,13 +69,18 @@ func runStatus(a *app, cmd *cobra.Command, args []string) int {
 	for _, result := range results {
 		if result.err != nil {
 			renderErrorBlock(a, fmt.Sprintf("%s: could not inspect status", result.repo.display), result.err.Error())
-			tableRows = append(tableRows, []string{result.repo.display, a.ui.Red + "ERROR" + a.ui.Reset, "failed"})
+			failedRows = append(failedRows, []string{result.repo.display, a.ui.Red + "ERROR" + a.ui.Reset, "failed"})
 			status = 1
 			totalFailed++
 			continue
 		}
 		row := result.row
-		tableRows = append(tableRows, []string{row.name, row.state, row.tracking})
+		cells := []string{row.name, row.state, row.tracking}
+		if row.upToDate {
+			cleanRows = append(cleanRows, cells)
+		} else {
+			attentionRows = append(attentionRows, cells)
+		}
 		if row.dirty == 0 {
 			totalClean++
 		}
@@ -83,7 +89,7 @@ func runStatus(a *app, cmd *cobra.Command, args []string) int {
 		totalNoRemote += row.noRemote
 	}
 
-	renderTable(a, []tableColumn{{header: "Repository", max: 30}, {header: "State"}, {header: "Tracking"}}, tableRows)
+	renderTable(a, []tableColumn{{header: "Repository", max: 30}, {header: "State"}, {header: "Tracking"}}, slices.Concat(failedRows, attentionRows, cleanRows))
 	fmt.Fprintln(a.stdout)
 	renderSummary(a,
 		summaryCount{label: "clean", value: totalClean, color: a.ui.Green},
@@ -194,6 +200,7 @@ type statusTableRow struct {
 	dirty    int
 	behind   int
 	noRemote int
+	upToDate bool
 }
 
 type statusDetail struct {
@@ -267,7 +274,7 @@ func statusRow(a *app, r repo) (statusTableRow, error) {
 	if detail.hasUpstream {
 		tracking += " (" + reviewPath(detail.comparison.Target) + ")"
 	}
-	return statusTableRow{name: name, state: state, tracking: tracking, dirty: dirty, behind: behind, noRemote: noRemote}, nil
+	return statusTableRow{name: name, state: state, tracking: tracking, dirty: dirty, behind: behind, noRemote: noRemote, upToDate: dirty == 0 && detail.hasUpstream && detail.ahead == 0 && detail.behind == 0}, nil
 }
 
 func originComparisonLabel(c gitclient.Comparison) string {

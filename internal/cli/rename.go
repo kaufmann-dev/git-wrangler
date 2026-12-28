@@ -61,7 +61,7 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 		repo       repo
 		out        string
 		err        error
-		skipReason string
+		unchanged  bool
 		failed     bool
 		accessible bool
 		validRepo  bool
@@ -72,9 +72,10 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 		out  string
 		err  error
 	}
-	status := 0
-	skipped := 0
-	failed := 0
+	summary := func(renamed, unchanged, skipped, failed int) {
+		renderSummary(a, changedCount(a, "renamed", renamed), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+	}
+	unchanged, skipped, failed := 0, 0, 0
 	candidates := []renameBranchScan{}
 	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Checking branches", len(repos)), func(r repo) renameBranchScan {
 		if _, err := os.Stat(r.dir); err != nil {
@@ -84,10 +85,10 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 			return renameBranchScan{repo: r, out: out, err: err, failed: true, accessible: true}
 		}
 		if !a.git.VerifyRef(a.ctx, r.dir, "refs/heads/"+opts.oldBranch) {
-			return renameBranchScan{repo: r, skipReason: fmt.Sprintf("old branch '%s' does not exist", opts.oldBranch), accessible: true, validRepo: true}
+			return renameBranchScan{repo: r, unchanged: true, accessible: true, validRepo: true}
 		}
 		if a.git.VerifyRef(a.ctx, r.dir, "refs/heads/"+opts.newBranch) {
-			return renameBranchScan{repo: r, skipReason: fmt.Sprintf("new branch '%s' already exists", opts.newBranch), accessible: true, validRepo: true}
+			return renameBranchScan{repo: r, accessible: true, validRepo: true}
 		}
 		return renameBranchScan{repo: r, accessible: true, validRepo: true, candidate: true}
 	})
@@ -98,30 +99,28 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 		switch {
 		case result.failed && !result.accessible:
 			renderErrorBlock(a, result.repo.display+": directory is inaccessible", result.err.Error())
-			status = 1
 			failed++
 		case result.failed && !result.validRepo:
 			renderErrorBlock(a, result.repo.display+": not a valid git repository", outputOrError(result.out, result.err))
-			status = 1
 			failed++
 		case result.failed:
 			renderErrorBlock(a, result.repo.display+": failed to rename branch", outputOrError(result.out, result.err))
-			status = 1
 			failed++
 		case result.candidate:
 			candidates = append(candidates, result)
+		case result.unchanged:
+			unchanged++
 		default:
-			renderStatusLine(a, a.stdout, statusSkip, result.repo.display, result.skipReason)
+			renderStatusLine(a, a.stdout, statusSkip, result.repo.display, fmt.Sprintf("new branch '%s' already exists", opts.newBranch))
 			skipped++
 		}
 	}
+	if unchanged == len(repos) {
+		renderStatusLine(a, a.stdout, statusSkip, fmt.Sprintf("no repository has a branch '%s'", opts.oldBranch), "")
+	}
 	if len(candidates) == 0 {
-		renderSummary(a,
-			summaryCount{label: "renamed", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
+		summary(0, unchanged, skipped, failed)
+		return failureCode(failed)
 	}
 	tableRows := make([][]string, 0, len(candidates))
 	for _, candidate := range candidates {
@@ -129,18 +128,15 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 	}
 	renderTable(a, []tableColumn{{header: "Repository", max: 30}, {header: "Old branch"}, {header: "New branch"}}, tableRows)
 	fmt.Fprintln(a.stdout)
-	renderWarning(a, fmt.Sprintf("This operation will rename local branches in %d repositories.", len(candidates)))
-	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Rename branches in %d repositories?", len(candidates)))
+	renderWarning(a, fmt.Sprintf("This operation will rename local branches in %s.", repositoryCount(len(candidates))))
+	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Rename branches in %s?", repositoryCount(len(candidates))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
-		renderSummary(a,
-			summaryCount{label: "renamed", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped + len(candidates), color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return status
+		renderDeclined(a)
+		summary(0, unchanged, skipped+len(candidates), failed)
+		return failureCode(failed)
 	}
 	results := parallelItemsWithWorkersProgress(a.ctx, candidates, gitMutationWorkerCount(len(candidates)), newProgress(a, "Renaming branches", len(candidates)), func(scan renameBranchScan) (string, string) {
 		return scan.repo.display, scan.repo.display
@@ -152,22 +148,17 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 	renamed := 0
-	applyFailed := 0
 	for _, result := range results {
 		if result.err == nil {
+			renderChanged(a, result.scan.repo.display, fmt.Sprintf("renamed %s to %s", opts.oldBranch, opts.newBranch))
 			renamed++
 			continue
 		}
 		renderErrorBlock(a, result.scan.repo.display+": failed to rename branch", outputOrError(result.out, result.err))
-		status = 1
-		applyFailed++
+		failed++
 	}
-	renderSummary(a,
-		summaryCount{label: "renamed", value: renamed, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed + applyFailed, color: a.ui.Red},
-	)
-	return status
+	summary(renamed, unchanged, skipped, failed)
+	return failureCode(failed)
 }
 
 func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
@@ -272,11 +263,6 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 			skipped++
 		}
 	}
-	renderSummary(a,
-		summaryCount{label: "renamed", value: renamed, color: a.ui.Green},
-		summaryCount{label: "description updated", value: descriptionUpdated, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
+	renderSummary(a, changedCount(a, "renamed", renamed), changedCount(a, "description updated", descriptionUpdated), skippedCount(a, skipped), failedCount(a, failed))
 	return status
 }

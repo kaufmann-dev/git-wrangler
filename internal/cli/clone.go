@@ -81,11 +81,7 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 		} else {
 			renderStatusLine(a, a.stdout, statusSkip, fmt.Sprintf("no repositories found for '%s'", opts.user), "")
 		}
-		renderSummary(a,
-			summaryCount{label: "cloned", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: 0, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: 0, color: a.ui.Red},
-		)
+		renderSummary(a, changedCount(a, "cloned", 0), unchangedCount(a, "already present", 0), failedCount(a, 0))
 		return 0
 	}
 
@@ -107,11 +103,6 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 		renderErrorBlock(a, "could not list repositories", err.Error())
 		return 1
 	}
-	status := 0
-	cloned := 0
-	skipped := 0
-	failed := 0
-	successLines := []string{}
 	results := []cloneResult{}
 	progress := newProgress(a, "Cloning repositories", lineCount(reposOut))
 	for _, line := range splitLines(reposOut) {
@@ -119,37 +110,33 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 		if len(fields) == 0 || fields[0] == "" {
 			continue
 		}
+		if a.ctx.Err() != nil {
+			break
+		}
 		progress.start(fields[0])
 		result := cloneRepository(a, ghEnv, fields[0], opts.into)
 		progress.advance(fields[0])
 		results = append(results, result)
 	}
 	finishProgressBeforeOutput(progress)
+	if interrupted(a) {
+		return 1
+	}
+	cloned, present, failed := 0, 0, 0
 	for _, result := range results {
 		switch {
 		case result.err != nil:
-			status = 1
 			failed++
 			renderErrorBlock(a, result.name+": clone failed", outputOrError(result.output, result.err))
-		case result.skipped:
-			skipped++
-			renderStatusLine(a, a.stdout, statusSkip, result.name, result.detail)
+		case result.present:
+			present++
 		default:
 			cloned++
-			successLines = append(successLines, fmt.Sprintf("Cloned %s into %s", result.name, result.detail))
+			renderChanged(a, result.name, "cloned into "+result.dir)
 		}
 	}
-	if cloned <= 2 {
-		for _, line := range successLines {
-			renderStatusLine(a, a.stdout, statusOK, line, "")
-		}
-	}
-	renderSummary(a,
-		summaryCount{label: "cloned", value: cloned, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	return status
+	renderSummary(a, changedCount(a, "cloned", cloned), unchangedCount(a, "already present", present), failedCount(a, failed))
+	return failureCode(failed)
 }
 
 func listGitHubRepositories(a *app, ghEnv, args []string) (string, error) {
@@ -160,9 +147,9 @@ func listGitHubRepositories(a *app, ghEnv, args []string) (string, error) {
 
 type cloneResult struct {
 	name    string
-	detail  string
+	dir     string
 	output  string
-	skipped bool
+	present bool
 	err     error
 }
 
@@ -175,8 +162,7 @@ func cloneRepository(a *app, ghEnv []string, fullName, into string) cloneResult 
 	}
 	target := filepath.Join(into, repoName)
 	if isDir(target) {
-		abs, _ := filepath.Abs(into)
-		return cloneResult{name: repoName, detail: "already exists in " + abs, skipped: true}
+		return cloneResult{name: repoName, present: true}
 	}
 	ownedTarget := !fileExists(target)
 	var out string
@@ -185,7 +171,7 @@ func cloneRepository(a *app, ghEnv []string, fullName, into string) cloneResult 
 		out, err = a.gh.CaptureEnv(a.ctx, "", ghEnv, "repo", "clone", fullName, target)
 		if err == nil {
 			abs, _ := filepath.Abs(target)
-			return cloneResult{name: repoName, detail: abs}
+			return cloneResult{name: repoName, dir: abs}
 		}
 		if a.ctx.Err() != nil || !isTransientRemoteFailure(out, err) || attempt == remoteRetryAttempts {
 			return cloneResult{name: repoName, output: out, err: err}

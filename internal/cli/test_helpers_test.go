@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kaufmann-dev/git-wrangler/internal/auth"
@@ -159,4 +161,52 @@ func originFixture(command string, ahead, behind string, missing bool) (string, 
 		return "empty\n", "", nil, true
 	}
 	return "", "", nil, false
+}
+
+// fakeHeads answers the HEAD and commit-count questions that pull asks Git.
+type fakeHeads struct {
+	mu    sync.Mutex
+	moved map[string]bool
+}
+
+func (h *fakeHeads) move(dir string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.moved == nil {
+		h.moved = map[string]bool{}
+	}
+	h.moved[dir] = true
+}
+
+func (h *fakeHeads) answer(dir, joined string) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch joined {
+	case "rev-parse --verify --quiet HEAD":
+		if h.moved[dir] {
+			return "after\n", true
+		}
+		return "before\n", true
+	case "rev-list --count before..@{upstream}":
+		return "2\n", true
+	}
+	return "", false
+}
+
+// columnValues returns the first column of the first table in the output.
+func columnValues(output string) []string {
+	values := []string{}
+	header := false
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		switch {
+		case !header:
+			header = len(fields) > 0 && fields[0] == "Repository"
+		case len(fields) == 0 || fields[0] == "Summary:":
+			return values
+		default:
+			values = append(values, fields[0])
+		}
+	}
+	return values
 }

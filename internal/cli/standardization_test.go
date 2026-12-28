@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -171,7 +172,10 @@ func TestRewriteAuthorsDeclineSkipsSuccessfully(t *testing.T) {
 	if strings.Count(stderr.String(), "Rewrite author and committer identity") != 1 {
 		t.Fatalf("expected one confirmation prompt:\n%s", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 0 rewritten, 2 skipped, 0 failed") {
+	if names := columnValues(stdout.String()); !slices.Equal(names, []string{"one", "two"}) {
+		t.Fatalf("repositories listed before the prompt = %v:\n%s", names, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "SKIP declined: nothing was changed\nSummary: 0 rewritten, 0 unchanged, 2 skipped, 0 failed") {
 		t.Fatalf("missing skip output:\n%s", stdout.String())
 	}
 }

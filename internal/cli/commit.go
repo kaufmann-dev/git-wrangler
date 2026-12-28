@@ -77,25 +77,16 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 		return code
 	}
 
-	changes, skipped, failed := collectCommitChanges(a, repos)
+	summary := func(committed, unchanged, skipped, failed int) {
+		renderSummary(a, changedCount(a, "committed", committed), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
+	}
+	changes, unchanged, failed := collectCommitChanges(a, repos)
 	if a.ctx.Err() != nil {
 		return 1
 	}
-	if failed > 0 {
-		renderSummary(a,
-			summaryCount{label: "committed", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: failed, color: a.ui.Red},
-		)
-		return 1
-	}
-	if len(changes) == 0 {
-		renderSummary(a,
-			summaryCount{label: "committed", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: 0, color: a.ui.Red},
-		)
-		return 0
+	if failed > 0 || len(changes) == 0 {
+		summary(0, unchanged, 0, failed)
+		return failureCode(failed)
 	}
 
 	bodyLines := []string{
@@ -115,12 +106,21 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 		{key: "Context", value: "automatic, bounded request packing"},
 		{key: "API batches", value: fmt.Sprintf("%d", ai.RequestBatchCount(inputsFromChanges(changes), 4))},
 	}, bodyLines)
+	if !opts.confirmation.yes {
+		targets := make([]repo, 0, len(changes))
+		for _, change := range changes {
+			targets = append(targets, change.repo)
+		}
+		fmt.Fprintln(a.stderr)
+		renderTargets(a, repositoryTargets(targets))
+	}
 	confirmation := confirmOrSkip(a, opts.confirmation.yes, "Send this data to the configured API endpoint?")
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
 		return 1
 	}
 	if confirmation == confirmationDeclined {
 		renderStatusLine(a, a.stdout, statusSkip, "stopped before sending any data", "")
+		summary(0, unchanged, len(changes), 0)
 		return 0
 	}
 
@@ -156,11 +156,7 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 		for _, failure := range generationFailures {
 			renderStatusLine(a, a.stderr, statusError, failure.RepoName, failure.Reason)
 		}
-		renderSummary(a,
-			summaryCount{label: "committed", value: 0, color: a.ui.Green},
-			summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-			summaryCount{label: "failed", value: len(generationFailures), color: a.ui.Red},
-		)
+		summary(0, unchanged, 0, len(generationFailures))
 		return 1
 	}
 
@@ -182,27 +178,21 @@ func runCommit(a *app, cmd *cobra.Command, args []string) int {
 	}
 	committed := 0
 	for _, result := range commitResults {
-		if result.err == nil {
+		name := result.change.repo.display
+		switch {
+		case result.err == nil:
+			renderChanged(a, name, messages[result.change.input.ID].Subject)
 			committed++
-			continue
-		}
-		if result.stageErr {
-			renderErrorBlock(a, result.change.repo.display+": could not stage changes", outputOrError(result.out, result.err))
+		case result.stageErr:
+			renderErrorBlock(a, name+": could not stage changes", outputOrError(result.out, result.err))
 			failed++
-			continue
+		default:
+			renderErrorBlock(a, name+": could not commit changes", outputOrError(result.out, result.err))
+			failed++
 		}
-		renderErrorBlock(a, result.change.repo.display+": could not commit changes", outputOrError(result.out, result.err))
-		failed++
 	}
-	renderSummary(a,
-		summaryCount{label: "committed", value: committed, color: a.ui.Green},
-		summaryCount{label: "skipped", value: skipped, color: a.ui.Yellow},
-		summaryCount{label: "failed", value: failed, color: a.ui.Red},
-	)
-	if failed > 0 {
-		return 1
-	}
-	return 0
+	summary(committed, unchanged, 0, failed)
+	return failureCode(failed)
 }
 
 func commitMessageArgs(message ai.Message, includeBody bool, coauthors []trailers.Identity) []string {
@@ -247,7 +237,7 @@ func collectCommitChanges(a *app, repos []repo) ([]commitAIChange, int, int) {
 		err          error
 		stageFailed  bool
 		contextError bool
-		skipped      bool
+		unchanged    bool
 	}
 	results := parallelGitMutationsProgress(a.ctx, repos, newProgress(a, "Preparing AI commits", len(repos)), func(r repo) commitAICollectResult {
 		tempDir, err := os.MkdirTemp("", "git-wrangler-commit-index-*")
@@ -265,14 +255,14 @@ func collectCommitChanges(a *app, repos []repo) ([]commitAIChange, int, int) {
 			return commitAICollectResult{repo: r, err: err, stageFailed: true}
 		}
 		if _, err := a.git.Capture(a.ctx, r.dir, env, "diff", "--cached", "--quiet"); err == nil {
-			return commitAICollectResult{repo: r, skipped: true}
+			return commitAICollectResult{repo: r, unchanged: true}
 		}
 		contextText, err := ai.BuildStagedContextWithEnv(a.ctx, a.git, r.dir, r.display, env)
 		if err != nil {
 			return commitAICollectResult{repo: r, err: err, contextError: true}
 		}
 		if contextText == "" {
-			return commitAICollectResult{repo: r, skipped: true}
+			return commitAICollectResult{repo: r, unchanged: true}
 		}
 		return commitAICollectResult{
 			repo: r,
@@ -291,7 +281,7 @@ func collectCommitChanges(a *app, repos []repo) ([]commitAIChange, int, int) {
 		return nil, 0, 1
 	}
 	changes := []commitAIChange{}
-	skipped := 0
+	unchanged := 0
 	failed := 0
 	for _, result := range results {
 		switch {
@@ -301,13 +291,12 @@ func collectCommitChanges(a *app, repos []repo) ([]commitAIChange, int, int) {
 		case result.contextError:
 			renderErrorBlock(a, result.repo.display+": could not prepare commit context", result.err.Error())
 			failed++
-		case result.skipped:
-			renderStatusLine(a, a.stdout, statusSkip, result.repo.display, "no changes to commit")
-			skipped++
+		case result.unchanged:
+			unchanged++
 		default:
 			result.change.input.ID = fmt.Sprintf("c%06d", len(changes)+1)
 			changes = append(changes, result.change)
 		}
 	}
-	return changes, skipped, failed
+	return changes, unchanged, failed
 }

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,22 +18,30 @@ import (
 
 func TestPullSummaryCountsOutcomes(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	root := tempGitRepos(t, "failed", "skipped", "updated")
+	root := tempGitRepos(t, "ahead", "current", "failed", "updated")
 	t.Chdir(root)
 
+	heads := &fakeHeads{}
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name != "git" || strings.Join(args, " ") != "pull --rebase" {
+			joined := strings.Join(args, " ")
+			if out, ok := heads.answer(dir, joined); ok {
+				return out, "", nil
+			}
+			if name != "git" || joined != "pull --rebase" {
 				return "", "", errors.New("unexpected command")
 			}
 			switch filepath.Base(dir) {
 			case "failed":
 				return "", "pull failed", errors.New("pull failed")
-			case "skipped":
+			case "ahead":
+				return "Current branch main is up to date.\n", "", nil
+			case "current":
 				return "Already up to date.\n", "", nil
 			case "updated":
-				return "updated\n", "", nil
+				heads.move(dir)
+				return "Successfully rebased and updated refs/heads/main.\n", "", nil
 			default:
 				return "", "", errors.New("unexpected repo")
 			}
@@ -41,8 +51,8 @@ func TestPullSummaryCountsOutcomes(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := ExecuteWithRunner(context.Background(), runner, []string{"pull", "--rebase"}, strings.NewReader(""), &stdout, &stderr)
 	assertExitCode(t, err, 1)
-	if !strings.Contains(stdout.String(), "Summary: 1 updated, 1 skipped, 1 failed") {
-		t.Fatalf("missing pull summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+	if want := "OK updated: pulled 2 commits\nSummary: 1 updated, 2 up to date, 1 failed\n"; stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q\nstderr:\n%s", stdout.String(), want, stderr.String())
 	}
 }
 
@@ -56,12 +66,18 @@ func TestPullRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 	maxActive := 0
 	release := make(chan struct{})
 	var releaseOnce sync.Once
+	heads := &fakeHeads{}
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name != "git" || strings.Join(args, " ") != "pull" {
+			joined := strings.Join(args, " ")
+			if out, ok := heads.answer(dir, joined); ok {
+				return out, "", nil
+			}
+			if name != "git" || joined != "pull" {
 				return "", "", errors.New("unexpected command")
 			}
+			heads.move(dir)
 			done := trackConcurrentStart(&mu, &active, &maxActive, release, &releaseOnce)
 			defer done()
 			return "updated\n", "", nil
@@ -75,8 +91,8 @@ func TestPullRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 	if maxActive < 2 {
 		t.Fatalf("pull did not run concurrently; max active = %d", maxActive)
 	}
-	if !strings.Contains(stdout.String(), "Summary: 2 updated, 0 skipped, 0 failed") {
-		t.Fatalf("missing pull summary:\n%s", stdout.String())
+	if want := "OK a-slow: pulled 2 commits\nOK b-fast: pulled 2 commits\nSummary: 2 updated, 0 up to date, 0 failed\n"; stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
 	}
 }
 
@@ -86,25 +102,30 @@ func TestRemoteCommandsUseShortGitTimeout(t *testing.T) {
 		name     string
 		args     []string
 		gitArgs  string
+		output   string
 		expected string
 	}{
-		{name: "pull", args: []string{"pull", "--rebase"}, gitArgs: "pull --rebase", expected: "Summary: 1 updated, 0 skipped, 0 failed"},
-		{name: "fetch", args: []string{"fetch", "--prune"}, gitArgs: "fetch --prune origin", expected: "Summary: 1 fetched, 0 failed"},
-		{name: "push", args: []string{"push", "--force"}, gitArgs: "push --force-with-lease origin HEAD", expected: "Summary: 1 pushed, 0 skipped, 0 failed"},
+		{name: "pull", args: []string{"pull", "--rebase"}, gitArgs: "pull --rebase", output: "Already up to date.\n", expected: "Summary: 0 updated, 1 up to date, 0 failed"},
+		{name: "fetch", args: []string{"fetch", "--prune"}, gitArgs: "fetch --prune origin", output: "   1111111..2222222  main -> origin/main\n", expected: "OK repo: 1 ref updated\nSummary: 1 updated, 0 up to date, 0 failed"},
+		{name: "push", args: []string{"push", "--force"}, gitArgs: "push --porcelain --force-with-lease origin HEAD", output: "+\tHEAD:refs/heads/main\t1111111...2222222 (forced update)\n", expected: "OK repo: force-pushed main\nSummary: 1 pushed, 0 up to date, 0 failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tempGitRepos(t, "repo")
 			t.Chdir(root)
 			calls := 0
+			heads := &fakeHeads{}
 			runner := fakeRunner{
 				lookPath: fakeGitLookPath,
 				run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
+					if out, ok := heads.answer(dir, strings.Join(args, " ")); ok {
+						return out, "", nil
+					}
 					if name != "git" || strings.Join(args, " ") != tc.gitArgs {
 						return "", "", errors.New("unexpected command")
 					}
 					assertRemoteGitDeadline(t, ctx)
 					calls++
-					return "ok\n", "", nil
+					return tc.output, "", nil
 				},
 			}
 
@@ -151,16 +172,22 @@ func TestPullTimeoutCountsFailureAndPrintsSummary(t *testing.T) {
 	root := tempGitRepos(t, "golden-blog", "updated")
 	t.Chdir(root)
 
+	heads := &fakeHeads{}
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name != "git" || strings.Join(args, " ") != "pull" {
+			joined := strings.Join(args, " ")
+			if out, ok := heads.answer(dir, joined); ok {
+				return out, "", nil
+			}
+			if name != "git" || joined != "pull" {
 				return "", "", errors.New("unexpected command")
 			}
 			switch filepath.Base(dir) {
 			case "golden-blog":
 				return "", "", git.RemoteTimeoutError{Operation: "pull", Timeout: git.RemoteTimeout}
 			case "updated":
+				heads.move(dir)
 				return "updated\n", "", nil
 			default:
 				return "", "", errors.New("unexpected repo")
@@ -174,7 +201,7 @@ func TestPullTimeoutCountsFailureAndPrintsSummary(t *testing.T) {
 	if !strings.Contains(stderr.String(), "ERROR golden-blog: git pull timed out after 30s") {
 		t.Fatalf("missing timeout error:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 1 updated, 0 skipped, 1 failed") {
+	if !strings.Contains(stdout.String(), "Summary: 1 updated, 0 up to date, 1 failed") {
 		t.Fatalf("missing pull summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }
@@ -185,10 +212,15 @@ func TestPullCancellationPrintsNoSummary(t *testing.T) {
 	t.Chdir(root)
 	ctx, cancel := context.WithCancel(context.Background())
 
+	heads := &fakeHeads{}
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name != "git" || strings.Join(args, " ") != "pull" {
+			joined := strings.Join(args, " ")
+			if out, ok := heads.answer(dir, joined); ok {
+				return out, "", nil
+			}
+			if name != "git" || joined != "pull" {
 				return "", "", errors.New("unexpected command")
 			}
 			cancel()
@@ -222,7 +254,7 @@ func TestFetchRunsOriginFetchAndCountsFailures(t *testing.T) {
 			case "failed":
 				return "fatal: 'origin' does not appear to be a git repository", "", errors.New("fetch failed")
 			case "fetched":
-				return "fetched\n", "", nil
+				return "", "From example\n   1111111..2222222  main -> origin/main\n * [new tag] v1 -> v1\n", nil
 			default:
 				return "", "", errors.New("unexpected repo")
 			}
@@ -232,7 +264,7 @@ func TestFetchRunsOriginFetchAndCountsFailures(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := ExecuteWithRunner(context.Background(), runner, []string{"fetch"}, strings.NewReader(""), &stdout, &stderr)
 	assertExitCode(t, err, 1)
-	if !strings.Contains(stdout.String(), "Summary: 1 fetched, 1 failed") {
+	if !strings.Contains(stdout.String(), "OK fetched: 2 refs updated\nSummary: 1 updated, 0 up to date, 1 failed\n") {
 		t.Fatalf("missing fetch summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }
@@ -268,7 +300,7 @@ func TestFetchPruneUsesPruneFlag(t *testing.T) {
 	if err := ExecuteWithRunner(context.Background(), runner, []string{"fetch", "--prune"}, strings.NewReader(""), &stdout, &stderr); err != nil {
 		t.Fatalf("fetch returned error: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 1 fetched, 0 failed") {
+	if !strings.Contains(stdout.String(), "Summary: 0 updated, 1 up to date, 0 failed") {
 		t.Fatalf("missing fetch summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }
@@ -302,29 +334,29 @@ func TestFetchRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 	if maxActive < 2 {
 		t.Fatalf("fetch did not run concurrently; max active = %d", maxActive)
 	}
-	if !strings.Contains(stdout.String(), "Summary: 2 fetched, 0 failed") {
+	if !strings.Contains(stdout.String(), "Summary: 0 updated, 2 up to date, 0 failed") {
 		t.Fatalf("missing fetch summary:\n%s", stdout.String())
 	}
 }
 
 func TestPushSummaryCountsOutcomes(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	root := tempGitRepos(t, "failed", "pushed", "skipped")
+	root := tempGitRepos(t, "failed", "pushed", "current")
 	t.Chdir(root)
 
 	runner := fakeRunner{
 		lookPath: fakeGitLookPath,
 		run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
-			if name != "git" || strings.Join(args, " ") != "push --force origin HEAD" {
+			if name != "git" || strings.Join(args, " ") != "push --porcelain --force origin HEAD" {
 				return "", "", errors.New("unexpected command")
 			}
 			switch filepath.Base(dir) {
 			case "failed":
 				return "", "push failed", errors.New("push failed")
 			case "pushed":
-				return "pushed\n", "", nil
-			case "skipped":
-				return "Everything up-to-date\n", "", nil
+				return "+\tHEAD:refs/heads/main\t1111111...2222222 (forced update)\nDone\n", "", nil
+			case "current":
+				return "=\tHEAD:refs/heads/main\t[up to date]\nDone\n", "", nil
 			default:
 				return "", "", errors.New("unexpected repo")
 			}
@@ -337,8 +369,38 @@ func TestPushSummaryCountsOutcomes(t *testing.T) {
 	if strings.Count(stderr.String(), "Raw force push") != 1 {
 		t.Fatalf("expected one confirmation prompt:\n%s", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Summary: 1 pushed, 1 skipped, 1 failed") {
+	if names := columnValues(stdout.String()); !slices.Equal(names, []string{"current", "failed", "pushed"}) {
+		t.Fatalf("repositories listed before the prompt = %v:\n%s", names, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "OK pushed: force-pushed main\nSummary: 1 pushed, 1 up to date, 1 failed") {
 		t.Fatalf("missing push summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+	}
+}
+
+func TestDescribePush(t *testing.T) {
+	a := newApp(context.Background(), fakeRunner{run: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, string, error) {
+		if strings.Join(args, " ") == "rev-list --count 1111111..2222222" {
+			return "3\n", "", nil
+		}
+		return "", "", errors.New("unknown range")
+	}}, strings.NewReader(""), io.Discard, io.Discard)
+	for _, tc := range []struct {
+		name, line, detail string
+		upToDate           bool
+	}{
+		{name: "normal", line: " \tHEAD:refs/heads/main\t1111111..2222222", detail: "pushed 3 commits to main"},
+		{name: "uncountable", line: " \tHEAD:refs/heads/main\t3333333..4444444", detail: "pushed to main"},
+		{name: "new branch", line: "*\tHEAD:refs/heads/feat/x\t[new branch]", detail: "pushed new branch feat/x"},
+		{name: "forced", line: "+\tHEAD:refs/heads/main\t1111111...2222222 (forced update)", detail: "force-pushed main"},
+		{name: "current", line: "=\tHEAD:refs/heads/main\t[up to date]", upToDate: true},
+		{name: "unknown", line: "something else", detail: "pushed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			detail, upToDate := describePush(a, "repo", "remote: note\nTo /tmp/remote.git\n"+tc.line+"\nDone\n")
+			if detail != tc.detail || upToDate != tc.upToDate {
+				t.Fatalf("describePush = %q, %v; want %q, %v", detail, upToDate, tc.detail, tc.upToDate)
+			}
+		})
 	}
 }
 
@@ -389,6 +451,9 @@ func TestStatusSummaryUsesStdoutAndCountsFailures(t *testing.T) {
 	assertExitCode(t, err, 1)
 	if !strings.Contains(stdout.String(), "Summary: 3 clean, 1 dirty, 1 behind, 1 no remote, 1 failed") {
 		t.Fatalf("missing status summary:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+	}
+	if names := columnValues(stdout.String()); !slices.Equal(names, []string{"failed", "behind", "dirty", "noremote", "clean"}) {
+		t.Fatalf("status row order = %v:\n%s", names, stdout.String())
 	}
 	if strings.Contains(stderr.String(), "Summary:") {
 		t.Fatalf("status summary should be on stdout, got stderr:\n%s", stderr.String())
@@ -630,7 +695,7 @@ func TestRewriteAuthorsRunsFilterRepoConcurrentlyAndPreservesOutputOrder(t *test
 	if maxActiveFilters < 2 {
 		t.Fatalf("filter-repo runs did not overlap; max active = %d", maxActiveFilters)
 	}
-	if !strings.Contains(stdout.String(), "Summary: 2 rewritten, 0 skipped, 0 failed") {
+	if !strings.Contains(stdout.String(), "OK a-slow: rewrote 1 commit\nOK b-fast: rewrote 1 commit\nSummary: 2 rewritten, 0 unchanged, 0 failed") {
 		t.Fatalf("missing rewrite-authors summary:\n%s", stdout.String())
 	}
 }
