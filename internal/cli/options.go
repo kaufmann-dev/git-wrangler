@@ -60,15 +60,15 @@ func targetOptionsFromCommand(cmd *cobra.Command) targetOptions {
 	return targetOptions{repo: stringFlagValue(cmd, "repo")}
 }
 
-func (opts targetOptions) repositories() ([]repo, error) {
-	return resolveRepositoryTargets(opts.repo)
+func (opts targetOptions) repositories(a *app) ([]repo, error) {
+	return resolveRepositoryTargets(a, opts.repo)
 }
 
 // historyRepositories targets each history once for commands that rewrite it:
 // linked worktrees share their refs, so rewriting them side by side would
 // corrupt the result. The main worktree is preferred.
-func (opts targetOptions) historyRepositories() ([]repo, error) {
-	targets, err := opts.repositories()
+func (opts targetOptions) historyRepositories(a *app) ([]repo, error) {
+	targets, err := opts.repositories(a)
 	if err != nil {
 		return nil, err
 	}

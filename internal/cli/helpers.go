@@ -48,8 +48,8 @@ func (a *app) runCapture(dir string, env []string, name string, args ...string) 
 	return run.Capture(a.ctx, a.runner, dir, env, name, args...)
 }
 
-func findGitRepositories(root string) ([]repo, error) {
-	discovered, err := repos.Discover(root)
+func findGitRepositories(a *app, root string) ([]repo, error) {
+	discovered, err := repos.Discover(a.ctx, root, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -60,9 +60,9 @@ func findGitRepositories(root string) ([]repo, error) {
 	return result, nil
 }
 
-func resolveRepositoryTargets(repoName string) ([]repo, error) {
+func resolveRepositoryTargets(a *app, repoName string) ([]repo, error) {
 	if repoName == "" {
-		return findGitRepositories(".")
+		return findGitRepositories(a, ".")
 	}
 	r, err := repos.ResolveExact(repoName)
 	if err != nil {
@@ -71,9 +71,21 @@ func resolveRepositoryTargets(repoName string) ([]repo, error) {
 	return []repo{{gitDir: r.GitDir, dir: r.Dir, display: r.Display}}, nil
 }
 
-func noRepos(a *app) int {
-	renderWarning(a, "No Git repositories found in the specified directory.")
-	return 0
+// selectRepositories loads the repositories a command works on. When the list
+// is empty it has reported the reason, and the command returns the exit code.
+func selectRepositories(a *app, load func(*app) ([]repo, error)) ([]repo, int) {
+	repos, err := load(a)
+	switch {
+	case a.ctx.Err() != nil:
+		return nil, 1
+	case err != nil:
+		a.error(err.Error())
+		return nil, 1
+	case len(repos) == 0:
+		renderWarning(a, "No Git repositories found in the specified directory.")
+		return nil, 0
+	}
+	return repos, 0
 }
 
 func confirm(a *app, question string) confirmationResult {

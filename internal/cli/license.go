@@ -74,13 +74,9 @@ func runLicense(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "license") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	content, err := renderLicense(opts.template, opts.year, opts.holder)
 	if err != nil {
@@ -153,13 +149,9 @@ func runLicenseRemove(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "license remove") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 
 	candidates := make([]repo, 0, len(repos))

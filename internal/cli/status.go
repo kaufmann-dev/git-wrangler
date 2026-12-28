@@ -30,13 +30,9 @@ func runStatus(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "status") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	fetchFailures := map[string]originRefreshResult{}
 	if !opts.fetch.noFetch {
@@ -107,7 +103,7 @@ func runStatusJSON(a *app, opts statusOptions) int {
 			"error":   jsonError{Message: "'git' is required for status. Install it and make sure it is on PATH."},
 		})
 	}
-	repos, err := opts.target.repositories()
+	repos, err := opts.target.repositories(a)
 	if err != nil {
 		return writeJSONStatus(a, map[string]any{
 			"ok":      false,

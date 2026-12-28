@@ -25,13 +25,9 @@ func runUntrack(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "untrack") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	type untrackScan struct {
 		repo         repo

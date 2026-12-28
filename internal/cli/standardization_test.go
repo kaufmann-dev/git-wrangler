@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,8 @@ func TestCommandRepositoryTargetsDiscoverAndExactRepo(t *testing.T) {
 	makeGitDir(t, root, "sibling")
 
 	t.Chdir(root)
-	discovered, err := resolveRepositoryTargets("")
+	a := newApp(context.Background(), fakeRunner{}, strings.NewReader(""), io.Discard, io.Discard)
+	discovered, err := resolveRepositoryTargets(a, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +31,7 @@ func TestCommandRepositoryTargetsDiscoverAndExactRepo(t *testing.T) {
 		t.Fatalf("discovered %d repos, want 3", len(discovered))
 	}
 
-	exact, err := resolveRepositoryTargets(parent)
+	exact, err := resolveRepositoryTargets(a, parent)
 	if err != nil {
 		t.Fatal(err)
 	}

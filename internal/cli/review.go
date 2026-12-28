@@ -47,9 +47,17 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 	if _, err := a.runner.LookPath("git"); err != nil {
 		return fatal(fmt.Errorf("'git' is required for review: %w", err))
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		return fatal(err)
+	var repos []repo
+	if opts.json.enabled {
+		var err error
+		if repos, err = opts.target.repositories(a); err != nil {
+			return fatal(err)
+		}
+	} else {
+		var code int
+		if repos, code = selectRepositories(a, opts.target.repositories); len(repos) == 0 {
+			return code
+		}
 	}
 	failures := map[string]originRefreshResult{}
 	if !opts.fetch.noFetch {

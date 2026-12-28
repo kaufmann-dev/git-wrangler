@@ -62,13 +62,9 @@ func runRollbackRewrites(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "rollback-rewrites") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 
 	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Preparing rewrite rollback", len(repos)), func(r repo) rollbackRewriteScan {

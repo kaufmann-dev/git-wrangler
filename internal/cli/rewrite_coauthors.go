@@ -179,13 +179,9 @@ func runRewriteCoauthors(a *app, cmd *cobra.Command, operation coauthorOperation
 	if !ok {
 		return 1
 	}
-	repos, err := opts.target.historyRepositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.historyRepositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	if !refreshOriginForRewriteOptions(a, opts.fetch, repos) {
 		return 1

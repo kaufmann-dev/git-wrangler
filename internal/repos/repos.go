@@ -1,6 +1,7 @@
 package repos
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,12 +17,24 @@ type Repository struct {
 	Display string
 }
 
-func Discover(root string) ([]Repository, error) {
+// Discover finds the repositories at and below root. It reports the running
+// count to onFound, which may be nil. Installed packages in node_modules make up
+// most of a typical workspace and never hold repositories to manage.
+func Discover(ctx context.Context, root string, onFound func(count int)) ([]Repository, error) {
 	if root == "" {
 		root = "."
 	}
 	var found []Repository
+	add := func(gitDir, dir string) {
+		found = append(found, Repository{GitDir: gitDir, Dir: dir, Display: DisplayName(dir)})
+		if onFound != nil {
+			onFound(len(found))
+		}
+	}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			if path != root && errors.Is(err, fs.ErrPermission) {
 				return filepath.SkipDir
@@ -41,12 +54,7 @@ func Discover(root string) ([]Repository, error) {
 			if isSubmoduleGitDir(target) {
 				return nil
 			}
-			dir := filepath.Dir(path)
-			found = append(found, Repository{
-				GitDir:  path,
-				Dir:     dir,
-				Display: DisplayName(dir),
-			})
+			add(path, filepath.Dir(path))
 			return nil
 		}
 		if d.Name() == ".git" {
@@ -55,12 +63,10 @@ func Discover(root string) ([]Repository, error) {
 			if !isGitDir(path) {
 				return filepath.SkipDir
 			}
-			dir := DirFromGitDir(path)
-			found = append(found, Repository{
-				GitDir:  path,
-				Dir:     dir,
-				Display: DisplayName(dir),
-			})
+			add(path, DirFromGitDir(path))
+			return filepath.SkipDir
+		}
+		if d.Name() == "node_modules" && path != root {
 			return filepath.SkipDir
 		}
 		return nil

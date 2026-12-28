@@ -53,13 +53,9 @@ func runRenameBranch(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "rename-branch") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	type renameBranchScan struct {
 		repo       repo
@@ -200,13 +196,9 @@ func runRenameRepo(a *app, cmd *cobra.Command, args []string) int {
 		return 1
 	}
 	renderStatusLine(a, a.stdout, statusInfo, "GitHub auth", string(authSource))
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	status := 0
 	renamed := 0

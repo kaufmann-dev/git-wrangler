@@ -37,13 +37,9 @@ func runInfo(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "info") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	fetchFailures := map[string]originRefreshResult{}
 	if !opts.fetch.noFetch {
@@ -88,7 +84,7 @@ func runInfoJSON(a *app, opts infoOptions) int {
 			"error":   jsonError{Message: "'git' is required for info. Install it and make sure it is on PATH."},
 		})
 	}
-	repos, err := opts.target.repositories()
+	repos, err := opts.target.repositories(a)
 	if err != nil {
 		return writeJSONStatus(a, map[string]any{
 			"ok":      false,

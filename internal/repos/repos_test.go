@@ -1,6 +1,8 @@
 package repos
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +17,7 @@ func TestDiscoverFindsReposDeterministically(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	repositories, err := Discover(root)
+	repositories, err := Discover(context.Background(), root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +39,7 @@ func TestDiscoverSkipsEmptyNestedGitDirectory(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "repo", ".data", "files", ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repositories, err := Discover(root)
+	repositories, err := Discover(context.Background(), root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +64,7 @@ func TestDisplayNameForCurrentDirectory(t *testing.T) {
 	if err := writeFakeGitDirForTest(".git"); err != nil {
 		t.Fatal(err)
 	}
-	repositories, err := Discover(".")
+	repositories, err := Discover(context.Background(), ".", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func TestDiscoverFindsLinkedWorktreeGitFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: ../../main/.git/worktrees/linked\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	repositories, err := Discover(root)
+	repositories, err := Discover(context.Background(), root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +147,7 @@ func TestDiscoverSkipsSubmoduleGitFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(nested, ".git"), []byte("gitdir: ../../../.git/modules/vendor/lib/modules/inner\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	repositories, err := Discover(root)
+	repositories, err := Discover(context.Background(), root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +279,7 @@ func TestDiscoverContinuesBesideAndBelowGitFiles(t *testing.T) {
 	if err := writeFakeGitDirForTest(filepath.Join(nested, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	repositories, err := Discover(root)
+	repositories, err := Discover(context.Background(), root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,6 +289,56 @@ func TestDiscoverContinuesBesideAndBelowGitFiles(t *testing.T) {
 	}
 	if want := []string{linked, nested, super}; !slices.Equal(dirs, want) {
 		t.Fatalf("dirs = %q, want %q", dirs, want)
+	}
+}
+
+func TestDiscoverSkipsNodeModulesButKeepsNestedRepositories(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{"app/.git", "app/packages/lib/.git", "app/node_modules/dep/.git"} {
+		if err := writeFakeGitDirForTest(filepath.Join(root, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts := []int{}
+	repositories, err := Discover(context.Background(), root, func(count int) { counts = append(counts, count) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{}
+	for _, repository := range repositories {
+		dirs = append(dirs, repository.Dir)
+	}
+	if want := []string{filepath.Join(root, "app"), filepath.Join(root, "app", "packages", "lib")}; !slices.Equal(dirs, want) {
+		t.Fatalf("dirs = %q, want %q", dirs, want)
+	}
+	if !slices.Equal(counts, []int{1, 2}) {
+		t.Fatalf("reported counts = %v, want [1 2]", counts)
+	}
+
+	inside, err := Discover(context.Background(), filepath.Join(root, "app", "node_modules"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inside) != 1 {
+		t.Fatalf("starting inside node_modules found %d repos, want 1", len(inside))
+	}
+}
+
+func TestDiscoverStopsWhenCancelled(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{"a/.git", "b/.git"} {
+		if err := writeFakeGitDirForTest(filepath.Join(root, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	found := 0
+	_, err := Discover(ctx, root, func(count int) {
+		found = count
+		cancel()
+	})
+	if !errors.Is(err, context.Canceled) || found != 1 {
+		t.Fatalf("err = %v after %d repos, want cancellation after the first", err, found)
 	}
 }
 
@@ -301,7 +353,7 @@ func TestDiscoverSkipsUnreadableDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-	repositories, err := Discover(root)
+	repositories, err := Discover(context.Background(), root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

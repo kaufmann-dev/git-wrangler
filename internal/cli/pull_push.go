@@ -52,13 +52,9 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "pull") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	type pullResult struct {
 		repo    repo
@@ -106,13 +102,9 @@ func runFetch(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "fetch") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	type fetchResult struct {
 		repo repo
@@ -158,13 +150,9 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 	if !requireGit(a, "push") {
 		return 1
 	}
-	repos, err := opts.target.repositories()
-	if err != nil {
-		a.error(err.Error())
-		return 1
-	}
+	repos, code := selectRepositories(a, opts.target.repositories)
 	if len(repos) == 0 {
-		return noRepos(a)
+		return code
 	}
 	type pushResult struct {
 		repo    repo
