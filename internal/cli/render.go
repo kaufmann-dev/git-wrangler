@@ -25,6 +25,9 @@ type tableColumn struct {
 	max    int
 }
 
+// darkBackground is a variable so tests can choose the palette.
+var darkBackground = ui.DarkBackground
+
 type statusState string
 
 const (

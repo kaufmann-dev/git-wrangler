@@ -443,7 +443,7 @@ func logTypeColor(a *app, typ string) string {
 	if !ok {
 		return ""
 	}
-	if a.ui.Dark {
+	if darkBackground(a.stdout) {
 		return palette[0]
 	}
 	return palette[1]

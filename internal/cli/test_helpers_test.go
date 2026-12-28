@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"testing"
 
 	"github.com/kaufmann-dev/git-wrangler/internal/auth"
 	"github.com/kaufmann-dev/git-wrangler/internal/credentials"
@@ -38,6 +39,13 @@ func (f fakeRunner) Pipe(ctx context.Context, dir string, env []string, left run
 		return errors.New("unexpected pipe")
 	}
 	return f.pipe(ctx, dir, env, left, right, consume)
+}
+
+func setDarkBackground(t *testing.T, dark bool) {
+	t.Helper()
+	restore := darkBackground
+	darkBackground = func(io.Writer) bool { return dark }
+	t.Cleanup(func() { darkBackground = restore })
 }
 
 type fakeCredentialStore struct {

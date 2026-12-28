@@ -16,7 +16,6 @@ type Theme struct {
 	Muted      string
 	Bold       string
 	Reset      string
-	Dark       bool
 	RepoColor  string
 	OKSymbol   string
 	WarnSymbol string
@@ -37,7 +36,6 @@ func New(stdout io.Writer) Theme {
 		t.Muted = "\033[2m"
 		t.Bold = "\033[1m"
 		t.Reset = "\033[0m"
-		t.Dark = DarkBackground(stdout)
 	}
 	t.RepoColor = t.Bold + t.Blue
 	if UnicodeEnabled(stdout) {

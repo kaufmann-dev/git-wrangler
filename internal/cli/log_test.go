@@ -16,14 +16,13 @@ func logRecord(hash, date, subject string) string {
 }
 
 func TestLogTypeColorAdaptsToBackground(t *testing.T) {
-	t.Parallel()
+	setDarkBackground(t, true)
 	a := newApp(context.Background(), fakeRunner{}, strings.NewReader(""), io.Discard, io.Discard)
 	a.ui.Reset = "\033[0m"
-	a.ui.Dark = true
 	if got := logTypeColor(a, "feat"); got != "\033[38;2;63;185;80m" {
 		t.Fatalf("dark feat color = %q", got)
 	}
-	a.ui.Dark = false
+	setDarkBackground(t, false)
 	if got := logTypeColor(a, "feat"); got != "\033[38;2;26;127;55m" {
 		t.Fatalf("light feat color = %q", got)
 	}

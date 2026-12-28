@@ -19,14 +19,13 @@ func activityRecord(hash, date, name, email string) string {
 }
 
 func TestActivityCellAdaptsToBackground(t *testing.T) {
-	t.Parallel()
+	setDarkBackground(t, true)
 	a := newApp(context.Background(), fakeRunner{}, strings.NewReader(""), io.Discard, io.Discard)
 	a.ui.Reset = "\033[0m"
-	a.ui.Dark = true
 	if got := activityCell(a, 0); got != "\033[48;2;22;27;34m \033[0m" {
 		t.Fatalf("dark empty cell = %q", got)
 	}
-	a.ui.Dark = false
+	setDarkBackground(t, false)
 	if got := activityCell(a, 0); got != "\033[48;2;235;237;240m \033[0m" {
 		t.Fatalf("light empty cell = %q", got)
 	}

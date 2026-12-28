@@ -331,7 +331,7 @@ func activityCell(a *app, level int) string {
 		"\033[48;2;48;161;78m",
 		"\033[48;2;33;110;57m",
 	}
-	if a.ui.Dark {
+	if darkBackground(a.stdout) {
 		colors = []string{
 			"\033[48;2;22;27;34m",
 			"\033[48;2;14;68;41m",

@@ -43,21 +43,30 @@ func detectDarkBackground() bool {
 	return true
 }
 
+// backgroundQueryTimeout leaves time for terminals behind a slow connection: a
+// reply that arrives later would end up as input in the user's shell.
+const backgroundQueryTimeout = 500 * time.Millisecond
+
 func queryOSC11() (string, bool) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return "", false
 	}
 	defer tty.Close()
-	if err := tty.SetReadDeadline(time.Now().Add(150 * time.Millisecond)); err != nil {
+	if err := tty.SetReadDeadline(time.Now().Add(backgroundQueryTimeout)); err != nil {
 		return "", false
 	}
-	fd := int(tty.Fd())
-	state, err := term.MakeRaw(fd)
+	// tty.Fd() would switch the file to blocking mode and disable the deadline.
+	conn, err := tty.SyscallConn()
 	if err != nil {
 		return "", false
 	}
-	defer term.Restore(fd, state)
+	var state *term.State
+	var rawErr error
+	if err := conn.Control(func(fd uintptr) { state, rawErr = term.MakeRaw(int(fd)) }); err != nil || rawErr != nil {
+		return "", false
+	}
+	defer conn.Control(func(fd uintptr) { _ = term.Restore(int(fd), state) })
 	if _, err := tty.WriteString("\x1b]11;?\x1b\\"); err != nil {
 		return "", false
 	}

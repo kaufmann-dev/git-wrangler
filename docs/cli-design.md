@@ -48,7 +48,7 @@ Color supports meaning but never carries meaning alone:
 - Dim: secondary or absent values such as `no remote`, `<unset>`, or `not configured`, using the ANSI dim attribute so terminals fade their own foreground color.
 - Bold blue: repository names in multi-line repo blocks when it improves scanning.
 
-Semantic colors use basic ANSI codes so terminal themes control the exact values. Custom truecolor palettes exist only for data visualization (activity calendar cells, log type colors) and adapt to the detected terminal background (OSC 11 query, then `COLORFGBG`, defaulting to dark).
+Semantic colors use basic ANSI codes so terminal themes control the exact values. Custom truecolor palettes exist only for data visualization (activity calendar cells, log type colors) and adapt to the detected terminal background (OSC 11 query, then `COLORFGBG`, defaulting to dark). Only commands that use such a palette may query the terminal, because the answer costs a round trip.
 
 Symbols are optional and TTY-only through `internal/ui`. Plain output must remain readable as text.
 
