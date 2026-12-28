@@ -78,6 +78,7 @@ type Config struct {
 	RequireScope     bool
 	Body             bool
 	RemoveCoauthors  bool
+	Filter           string // describes how SelectedHashes were chosen
 	WorkDir          string
 	Git              git.Client
 	Progress         func(ProgressEvent)
@@ -204,6 +205,9 @@ func Generate(ctx context.Context, repos []Repository, cfg Config, out io.Writer
 	fmt.Fprintf(out, "Model: %s\n", cfg.Model)
 	fmt.Fprintf(out, "Repositories scanned: %d\n", stats.RepoCount)
 	fmt.Fprintf(out, "Total commits found: %d\n", stats.TotalCommits)
+	if cfg.Filter != "" {
+		fmt.Fprintf(out, "Commit filter: %s\n", cfg.Filter)
+	}
 	fmt.Fprintf(out, "Commits to process: %d\n", len(items))
 	if cfg.SkipConventional {
 		fmt.Fprintf(out, "Skipped already Conventional Commits: %d\n", stats.SkippedFormatted)

@@ -16,7 +16,7 @@ Use unit tests for pure helpers:
 
 Use fake-runner command tests for subprocess orchestration:
 
-- Exact `--repo` targeting per command family.
+- Exact and repeated `--repo` targeting per command family.
 - Automatic `git fetch --prune origin` orchestration for remote-aware commands.
 - Decline-as-skip confirmations.
 - Non-TTY confirmations failing with guidance to pass `--yes`.

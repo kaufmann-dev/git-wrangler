@@ -26,13 +26,13 @@ type rewriteAuthorsOptions struct {
 	target       targetOptions
 	fetch        fetchOptions
 	confirmation confirmationOptions
-	bounds       currentRewriteDateBounds
+	selection    rewriteSelection
 	name         string
 	email        string
 }
 
 func rewriteAuthorsOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteAuthorsOptions, bool) {
-	boundOpts, err := rewriteBoundOptionsFromCommand(cmd)
+	selection, err := rewriteSelectionFromCommand(cmd)
 	if err != nil {
 		a.plainErrorf("%s", err.Error())
 		return rewriteAuthorsOptions{}, false
@@ -49,7 +49,7 @@ func rewriteAuthorsOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteAuthor
 		target:       targetOptionsFromCommand(cmd),
 		fetch:        fetchOptionsFromCommand(cmd),
 		confirmation: confirmationOptionsFromCommand(cmd),
-		bounds:       boundOpts.bounds,
+		selection:    selection,
 		name:         newName,
 		email:        newEmail,
 	}, true
@@ -77,8 +77,8 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 	summary := func(rewritten, unchanged, skipped, failed int) {
 		renderSummary(a, changedCount(a, "rewritten", rewritten), unchangedCount(a, "unchanged", unchanged), skippedCount(a, skipped), failedCount(a, failed))
 	}
-	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Preparing author rewrites", len(repos)), func(r repo) currentRewriteDateSelectionScan {
-		return scanCurrentRewriteDateSelection(a, r, opts.bounds)
+	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Preparing author rewrites", len(repos)), func(r repo) rewriteSelectionScan {
+		return scanRewriteSelection(a, r, opts.selection)
 	})
 	if interrupted(a) {
 		return 1
@@ -98,7 +98,7 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 		applies = append(applies, authorApply{
 			repo:     scan.repo,
 			branches: scan.branches,
-			hashes:   selectedRewriteDateHashes(scan.commits, scan.selected),
+			hashes:   selectedCommitHashes(scan.commits, scan.selected),
 		})
 	}
 	if len(applies) == 0 {
@@ -109,7 +109,7 @@ func runRewriteAuthors(a *app, cmd *cobra.Command, args []string) int {
 		{key: "Repositories", value: fmt.Sprintf("%d", len(applies))},
 		{key: "New name", value: opts.name},
 		{key: "New email", value: opts.email},
-		{key: "Current author date filter", value: currentRewriteDateBoundsDescription(opts.bounds)},
+		{key: "Commit filter", value: opts.selection.description()},
 	}, nil)
 	if !opts.confirmation.yes {
 		targets := make([]targetRow, 0, len(applies))

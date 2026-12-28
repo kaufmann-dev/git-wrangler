@@ -111,7 +111,7 @@ func TestCommandSurfaceMatchesExpected(t *testing.T) {
 		{name: "info", group: "utility", flags: strings.Fields("guided json no-fetch repo")},
 		{name: "init", group: "utility"},
 		{name: "license", group: "local", flags: strings.Fields("guided name overwrite repo type year yes")},
-		{name: "log", group: "utility", flags: strings.Fields("guided limit repo scope since summary type until")},
+		{name: "log", group: "utility", flags: strings.Fields("author branches guided limit repo scope since summary type unconventional until")},
 		{name: "pull", group: "remote", flags: strings.Fields("guided rebase repo")},
 		{name: "push", group: "remote", flags: strings.Fields("force force-unsafe guided repo yes")},
 		{name: "remove-secrets", group: "history", flags: strings.Fields("guided no-fetch repo yes")},
@@ -119,11 +119,11 @@ func TestCommandSurfaceMatchesExpected(t *testing.T) {
 		{name: "rename-repo", group: "remote", flags: strings.Fields("description repo")},
 		{name: "reset", group: "local", flags: strings.Fields("guided repo yes")},
 		{name: "review", group: "local", flags: strings.Fields("guided json no-fetch repo")},
-		{name: "rewrite-authors", group: "history", flags: strings.Fields("email guided name no-fetch repo rewrite-after rewrite-before yes")},
+		{name: "rewrite-authors", group: "history", flags: strings.Fields("author email guided name no-fetch repo rewrite-after rewrite-before yes")},
 		{name: "rewrite-coauthors", group: "history"},
-		{name: "rewrite-commits", group: "history", flags: strings.Fields("batch-size body concurrency guided no-fetch remove-coauthors repo require-scope rewrite-after rewrite-before rpm skip-conventional timeout yes")},
-		{name: "rewrite-dates", group: "history", flags: strings.Fields("days end-date frequency guided no-fetch repo rewrite-after rewrite-before seed spread start-date until window yes")},
-		{name: "rewrite-hours", group: "history", flags: strings.Fields("guided no-fetch repo rewrite-after rewrite-before window yes")},
+		{name: "rewrite-commits", group: "history", flags: strings.Fields("author batch-size body concurrency guided no-fetch remove-coauthors repo require-scope rewrite-after rewrite-before rpm skip-conventional timeout yes")},
+		{name: "rewrite-dates", group: "history", flags: strings.Fields("author days end-date frequency guided no-fetch repo rewrite-after rewrite-before seed spread start-date until window yes")},
+		{name: "rewrite-hours", group: "history", flags: strings.Fields("author guided no-fetch repo rewrite-after rewrite-before window yes")},
 		{name: "rollback-rewrites", group: "history", flags: strings.Fields("guided repo yes")},
 		{name: "status", group: "utility", flags: strings.Fields("guided json no-fetch repo")},
 		{name: "untrack", group: "local", flags: strings.Fields("guided repo yes")},
@@ -190,9 +190,9 @@ func TestRewriteCoauthorSubcommandSurface(t *testing.T) {
 		name  string
 		flags string
 	}{
-		{name: "add", flags: "coauthor guided no-fetch repo rewrite-after rewrite-before yes"},
-		{name: "replace", flags: "coauthor email guided no-fetch repo rewrite-after rewrite-before yes"},
-		{name: "remove", flags: "all email guided no-fetch repo rewrite-after rewrite-before trailer yes"},
+		{name: "add", flags: "author coauthor guided no-fetch repo rewrite-after rewrite-before yes"},
+		{name: "replace", flags: "author coauthor email guided no-fetch repo rewrite-after rewrite-before yes"},
+		{name: "remove", flags: "all author email guided no-fetch repo rewrite-after rewrite-before trailer yes"},
 	} {
 		cmd := commandByName(t, parent, tc.name)
 		if got := strings.Join(localFlagNames(cmd), " "); got != tc.flags {

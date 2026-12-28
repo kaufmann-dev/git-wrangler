@@ -37,7 +37,7 @@ func intFlag(name string, value int, description string) flagSpec {
 }
 
 func repoFlag() flagSpec {
-	return stringFlag("repo", "", "Exact repository directory to target.")
+	return stringArrayFlag("repo", "Exact repository directory to target. Repeatable.")
 }
 
 func jsonFlag() flagSpec {
@@ -78,8 +78,9 @@ func aiRequestFlags() flags {
 	}
 }
 
-func rewriteDateBoundFlags() flags {
+func rewriteSelectionFlags() flags {
 	return flags{
+		stringArrayFlag("author", "Rewrite only commits by this exact author email. Repeatable."),
 		stringFlag("rewrite-after", "", "Rewrite commits with current author dates on or after YYYY-MM-DD."),
 		stringFlag("rewrite-before", "", "Rewrite commits with current author dates before YYYY-MM-DD."),
 	}

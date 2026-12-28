@@ -14,7 +14,7 @@ type rewriteHoursOptions struct {
 	confirmation confirmationOptions
 	window       string
 	timeSchedule commitTimeSchedule
-	bounds       currentRewriteDateBounds
+	selection    rewriteSelection
 }
 
 type hourRewriteScan struct {
@@ -74,7 +74,7 @@ func runRewriteHours(a *app, cmd *cobra.Command, args []string) int {
 }
 
 func rewriteHoursOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteHoursOptions, bool) {
-	boundOpts, err := rewriteBoundOptionsFromCommand(cmd)
+	selection, err := rewriteSelectionFromCommand(cmd)
 	if err != nil {
 		a.plainErrorf("%s", err.Error())
 		return rewriteHoursOptions{}, false
@@ -83,7 +83,7 @@ func rewriteHoursOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteHoursOpt
 		target:       targetOptionsFromCommand(cmd),
 		fetch:        fetchOptionsFromCommand(cmd),
 		confirmation: confirmationOptionsFromCommand(cmd),
-		bounds:       boundOpts.bounds,
+		selection:    selection,
 		window:       stringFlagValue(cmd, "window"),
 	}
 	if strings.TrimSpace(opts.window) == "" {
@@ -105,7 +105,7 @@ func rewriteHoursOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteHoursOpt
 
 func runRewriteHoursRewrite(a *app, repos []repo, filterCmd []string, opts rewriteHoursOptions) int {
 	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Preparing hour rewrites", len(repos)), func(r repo) hourRewriteScan {
-		return scanRewriteHoursRepo(a, r, opts.bounds)
+		return scanRewriteHoursRepo(a, r, opts.selection)
 	})
 	if interrupted(a) {
 		return 1
@@ -152,7 +152,7 @@ func runRewriteHoursRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 		summary(0, unchanged, 0, failed)
 		return failureCode(failed)
 	}
-	renderRewriteHourPlan(a, plan)
+	renderRewriteHourPlan(a, plan, opts.selection)
 	renderWarning(a, fmt.Sprintf("This operation rewrites Git history in %s. A force push will be required to update any remote. Tags may still point at old history, and commit or tag signatures may become invalid.", repositoryCount(len(plan.candidates))))
 	confirmation := confirmOrSkip(a, opts.confirmation.yes, fmt.Sprintf("Proceed with rewrite for %s?", repositoryCount(len(plan.candidates))))
 	if confirmation == confirmationUnavailable || confirmation == confirmationCancelled {
@@ -200,7 +200,7 @@ func runRewriteHoursRewrite(a *app, repos []repo, filterCmd []string, opts rewri
 	return failureCode(failed)
 }
 
-func scanRewriteHoursRepo(a *app, r repo, bounds currentRewriteDateBounds) hourRewriteScan {
+func scanRewriteHoursRepo(a *app, r repo, selection rewriteSelection) hourRewriteScan {
 	if !a.git.HasHead(a.ctx, r.dir) {
 		return hourRewriteScan{repo: r}
 	}
@@ -227,7 +227,7 @@ func scanRewriteHoursRepo(a *app, r repo, bounds currentRewriteDateBounds) hourR
 		if commitHasSignature(commits[i]) {
 			hasSigned = true
 		}
-		if !bounds.selectsCurrentAuthorDate(commits[i]) {
+		if !selection.selects(commits[i].authorEpoch, commits[i].authorEmail) {
 			continue
 		}
 		commits[i].selected = true
@@ -419,11 +419,12 @@ func dominantCurrentTimezoneOffsetFromCommits(commits []rewriteDateCommit) strin
 	return offset
 }
 
-func renderRewriteHourPlan(a *app, plan hourRewritePlan) {
+func renderRewriteHourPlan(a *app, plan hourRewritePlan, selection rewriteSelection) {
 	fmt.Fprintln(a.stdout, "Hour Rewrite Plan")
 	renderKeyValuesTo(a.stdout, []keyValueRow{
 		{key: "Repositories", value: fmt.Sprintf("%d", len(plan.candidates))},
 		{key: "Selected commits", value: fmt.Sprintf("%d", plan.totalSelected)},
+		{key: "Commit filter", value: selection.description()},
 		{key: "Time window", value: plan.schedule.Text},
 		{key: "Planning timezone", value: plan.tzOffset},
 	})

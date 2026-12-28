@@ -12,7 +12,7 @@ import (
 )
 
 func logRecord(hash, date, subject string) string {
-	return strings.Join([]string{hash, date, subject, ""}, "\x00")
+	return strings.Join([]string{hash, "", date, "Dev", "dev@example.test", subject, subject, ""}, "\x00")
 }
 
 func TestLogTypeColorAdaptsToBackground(t *testing.T) {

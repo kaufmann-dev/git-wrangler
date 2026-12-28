@@ -8,7 +8,7 @@ import (
 )
 
 type targetOptions struct {
-	repo string
+	repos []string
 }
 
 type jsonOptions struct {
@@ -28,10 +28,6 @@ type aiRequestOptions struct {
 	concurrency int
 	timeout     int
 	body        bool
-}
-
-type rewriteBoundOptions struct {
-	bounds currentRewriteDateBounds
 }
 
 type doctorOptions struct {
@@ -57,11 +53,11 @@ type configUnsetOptions struct {
 }
 
 func targetOptionsFromCommand(cmd *cobra.Command) targetOptions {
-	return targetOptions{repo: stringFlagValue(cmd, "repo")}
+	return targetOptions{repos: stringArrayFlagValues(cmd, "repo")}
 }
 
 func (opts targetOptions) repositories(a *app) ([]repo, error) {
-	return resolveRepositoryTargets(a, opts.repo)
+	return resolveRepositoryTargets(a, opts.repos)
 }
 
 // historyRepositories targets each history once for commands that rewrite it:
@@ -110,9 +106,8 @@ func aiRequestOptionsFromCommand(cmd *cobra.Command) aiRequestOptions {
 	}
 }
 
-func rewriteBoundOptionsFromCommand(cmd *cobra.Command) (rewriteBoundOptions, error) {
-	bounds, err := parseCurrentRewriteDateBounds(stringFlagValue(cmd, "rewrite-after"), stringFlagValue(cmd, "rewrite-before"))
-	return rewriteBoundOptions{bounds: bounds}, err
+func rewriteSelectionFromCommand(cmd *cobra.Command) (rewriteSelection, error) {
+	return parseRewriteSelection(stringFlagValue(cmd, "rewrite-after"), stringFlagValue(cmd, "rewrite-before"), stringArrayFlagValues(cmd, "author"))
 }
 
 func doctorOptionsFromCommand(cmd *cobra.Command) doctorOptions {

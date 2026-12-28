@@ -229,12 +229,12 @@ func TestRewriteDateProfileDefaultsAndMappings(t *testing.T) {
 }
 
 func TestRewriteDateSelectionFiltersUseCurrentAuthorDates(t *testing.T) {
-	bounds, err := parseCurrentRewriteDateBounds("2024-01-10", "2024-01-20")
+	selection, err := parseRewriteSelection("2024-01-10", "2024-01-20", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts := rewriteDatesOptions{
-		bounds: bounds,
+		selection: selection,
 	}
 	before := testRewriteDateCommit("a", parseDateStart("2024-01-09"))
 	first := testRewriteDateCommit("b", parseDateStart("2024-01-10"))
@@ -265,11 +265,11 @@ func TestRewriteDateSelectionFiltersUseCurrentAuthorDates(t *testing.T) {
 	if !rewriteDateCommitSelected(commits[0], opts) {
 		t.Fatal("commit with current date inside bounds was not selected after baseline metadata was applied")
 	}
-	originalBounds, err := parseCurrentRewriteDateBounds("2020-01-10", "2020-01-20")
+	originalSelection, err := parseRewriteSelection("2020-01-10", "2020-01-20", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rewriteDateCommitSelected(commits[0], rewriteDatesOptions{bounds: originalBounds}) {
+	if rewriteDateCommitSelected(commits[0], rewriteDatesOptions{selection: originalSelection}) {
 		t.Fatal("commit was selected from baseline/original author date instead of current author date")
 	}
 }
@@ -459,7 +459,7 @@ func TestRewriteHourPlanningCombinesDateBoundsAndSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bounds, err := parseCurrentRewriteDateBounds("2024-02-03", "2024-02-06")
+	selection, err := parseRewriteSelection("2024-02-03", "2024-02-06", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +468,7 @@ func TestRewriteHourPlanningCombinesDateBoundsAndSchedule(t *testing.T) {
 		testRewriteDateCommit("sat", parseDateStartInOffset("2024-02-03", "+0000")+23*3600, "fri"),
 		testRewriteDateCommit("mon", parseDateStartInOffset("2024-02-05", "+0000")+2*3600, "sat"),
 	}
-	selected := selectCurrentAuthorDateCommitIndexes(commits, bounds)
+	selected := selectedCommitIndexes(commits, selection)
 	candidates := []dateCandidate{testRewriteDateCandidate("repo", commits, selected)}
 	plan, err := planRewriteHourCandidates(candidates, schedule)
 	if err != nil {

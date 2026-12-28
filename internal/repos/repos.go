@@ -173,13 +173,19 @@ func SharedGitDir(gitDir string) string {
 			}
 		}
 	}
-	if resolved, err := filepath.EvalSymlinks(shared); err == nil {
-		shared = resolved
+	return CanonicalPath(shared)
+}
+
+// CanonicalPath returns the absolute path without symbolic links, so that two
+// spellings of one directory compare equal.
+func CanonicalPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
 	}
-	if abs, err := filepath.Abs(shared); err == nil {
-		shared = abs
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
 	}
-	return shared
+	return path
 }
 
 func DirFromGitDir(gitDir string) string {

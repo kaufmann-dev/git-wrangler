@@ -25,7 +25,7 @@ type rewriteCoauthorsOptions struct {
 	target       targetOptions
 	fetch        fetchOptions
 	confirmation confirmationOptions
-	bounds       currentRewriteDateBounds
+	selection    rewriteSelection
 	operation    coauthorOperation
 	coauthors    []trailers.Identity
 	oldEmail     string
@@ -38,6 +38,7 @@ type coauthorCommit struct {
 	hash        string
 	parents     []string
 	authorEpoch int64
+	authorEmail string
 	message     string
 }
 
@@ -81,7 +82,7 @@ func runRewriteCoauthorsRemove(a *app, cmd *cobra.Command, args []string) int {
 }
 
 func rewriteCoauthorsOptionsFromCommand(a *app, cmd *cobra.Command, operation coauthorOperation) (rewriteCoauthorsOptions, bool) {
-	boundOpts, err := rewriteBoundOptionsFromCommand(cmd)
+	selection, err := rewriteSelectionFromCommand(cmd)
 	if err != nil {
 		a.plainErrorf("%s", err.Error())
 		return rewriteCoauthorsOptions{}, false
@@ -90,7 +91,7 @@ func rewriteCoauthorsOptionsFromCommand(a *app, cmd *cobra.Command, operation co
 		target:       targetOptionsFromCommand(cmd),
 		fetch:        fetchOptionsFromCommand(cmd),
 		confirmation: confirmationOptionsFromCommand(cmd),
-		bounds:       boundOpts.bounds,
+		selection:    selection,
 		operation:    operation,
 	}
 
@@ -321,7 +322,7 @@ func scanCoauthorMessages(a *app, r repo, opts rewriteCoauthorsOptions) coauthor
 		return scan
 	}
 	for _, commit := range commits {
-		if (opts.bounds.hasAfter && commit.authorEpoch < opts.bounds.after) || (opts.bounds.hasBefore && commit.authorEpoch >= opts.bounds.before) {
+		if !opts.selection.selects(commit.authorEpoch, commit.authorEmail) {
 			continue
 		}
 		// Only add skips generated commits; replace and remove must reach every
@@ -346,7 +347,7 @@ func collectCoauthorCommits(a *app, dir string, refs []string) ([]coauthorCommit
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	args := []string{"log", "--topo-order", "--reverse", "--format=%H%x00%P%x00%at%x00%B%x1e"}
+	args := []string{"log", "--topo-order", "--reverse", "--format=%H%x00%P%x00%at%x00%ae%x00%B%x1e"}
 	args = append(args, refs...)
 	args = append(args, "--")
 	out, err := a.git.Stdout(a.ctx, dir, nil, args...)
@@ -360,8 +361,8 @@ func collectCoauthorCommits(a *app, dir string, refs []string) ([]coauthorCommit
 		if record == "" {
 			continue
 		}
-		fields := strings.SplitN(record, "\x00", 4)
-		if len(fields) != 4 {
+		fields := strings.SplitN(record, "\x00", 5)
+		if len(fields) != 5 {
 			return nil, fmt.Errorf("malformed commit message record")
 		}
 		hash := strings.TrimSpace(fields[0])
@@ -377,7 +378,8 @@ func collectCoauthorCommits(a *app, dir string, refs []string) ([]coauthorCommit
 			hash:        hash,
 			parents:     strings.Fields(fields[1]),
 			authorEpoch: authorEpoch,
-			message:     strings.TrimSpace(fields[3]),
+			authorEmail: strings.TrimSpace(fields[3]),
+			message:     strings.TrimSpace(fields[4]),
 		})
 	}
 	return commits, nil
@@ -400,7 +402,7 @@ func coauthorPreviewRows(opts rewriteCoauthorsOptions, repositories, affected, s
 	rows := []keyValueRow{
 		{key: "Repositories", value: fmt.Sprintf("%d", repositories)},
 		{key: "Affected messages", value: fmt.Sprintf("%d", affected)},
-		{key: "Current author date filter", value: currentRewriteDateBoundsDescription(opts.bounds)},
+		{key: "Commit filter", value: opts.selection.description()},
 		{key: "Operation", value: string(opts.operation)},
 	}
 	switch opts.operation {

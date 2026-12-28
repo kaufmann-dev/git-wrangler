@@ -24,7 +24,7 @@ func TestCommandRepositoryTargetsDiscoverAndExactRepo(t *testing.T) {
 
 	t.Chdir(root)
 	a := newApp(context.Background(), fakeRunner{}, strings.NewReader(""), io.Discard, io.Discard)
-	discovered, err := resolveRepositoryTargets(a, "")
+	discovered, err := resolveRepositoryTargets(a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestCommandRepositoryTargetsDiscoverAndExactRepo(t *testing.T) {
 		t.Fatalf("discovered %d repos, want 3", len(discovered))
 	}
 
-	exact, err := resolveRepositoryTargets(a, parent)
+	exact, err := resolveRepositoryTargets(a, []string{parent})
 	if err != nil {
 		t.Fatal(err)
 	}

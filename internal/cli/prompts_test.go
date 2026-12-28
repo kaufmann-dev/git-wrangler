@@ -625,7 +625,7 @@ func TestRepresentativeGuidedFlows(t *testing.T) {
 	})
 
 	t.Run("rewrite dates rewrite", func(t *testing.T) {
-		cmd, a, stderr := guidedTestCommand(t, "rewrite-dates", "\n\n\n\n\n2024-01-01\n2024-01-31\nseed\n3\n1\n\n")
+		cmd, a, stderr := guidedTestCommand(t, "rewrite-dates", "\n\n\n\n\n\n2024-01-01\n2024-01-31\nseed\n3\n1\n\n")
 		if err := runGuidedSetupForTest(t, a, cmd); err != nil {
 			t.Fatal(err)
 		}

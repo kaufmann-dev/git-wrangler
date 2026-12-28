@@ -37,7 +37,7 @@ type rewriteDatesOptions struct {
 	days         int
 	window       string
 	timeSchedule *commitTimeSchedule
-	bounds       currentRewriteDateBounds
+	selection    rewriteSelection
 }
 
 type rewriteDateProfile struct {
@@ -67,6 +67,7 @@ type dateBranchRef struct {
 type rewriteDateCommit struct {
 	hash                   string
 	parents                []string
+	authorEmail            string
 	authorEpoch            int64
 	authorTZ               string
 	authorDate             string
@@ -232,12 +233,12 @@ func rewriteDatesOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteDatesOpt
 		window:       stringFlagValue(cmd, "window"),
 	}
 	daysSet := flagChanged(cmd, "days")
-	boundOpts, err := rewriteBoundOptionsFromCommand(cmd)
+	selection, err := rewriteSelectionFromCommand(cmd)
 	if err != nil {
 		a.plainErrorf("%s", err.Error())
 		return rewriteDatesOptions{}, false
 	}
-	opts.bounds = boundOpts.bounds
+	opts.selection = selection
 
 	for _, value := range []struct {
 		name string
@@ -501,7 +502,7 @@ func collectRewriteDateCommits(a *app, dir string, refs []string) ([]rewriteDate
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	format := "%H%x00%P%x00%at%x00%ai%x00%ct%x00%ci%x00%G?%x1e"
+	format := "%H%x00%P%x00%at%x00%ai%x00%ct%x00%ci%x00%G?%x00%ae%x1e"
 	args := []string{"log", "--topo-order", "--reverse", "--format=" + format}
 	args = append(args, refs...)
 	args = append(args, "--")
@@ -517,7 +518,7 @@ func collectRewriteDateCommits(a *app, dir string, refs []string) ([]rewriteDate
 			continue
 		}
 		fields := strings.Split(record, "\x00")
-		if len(fields) != 7 {
+		if len(fields) != 8 {
 			return nil, fmt.Errorf("malformed commit metadata record for %q", firstLine(record))
 		}
 		hash := strings.TrimSpace(fields[0])
@@ -545,6 +546,7 @@ func collectRewriteDateCommits(a *app, dir string, refs []string) ([]rewriteDate
 			committerTZ:     committerTZ,
 			committerDate:   fmt.Sprintf("%d %s", committerEpoch, committerTZ),
 			signatureStatus: strings.TrimSpace(fields[6]),
+			authorEmail:     strings.TrimSpace(fields[7]),
 		})
 	}
 	return commits, nil
@@ -572,7 +574,7 @@ func rewriteDatesRepoHasTags(a *app, dir string) bool {
 }
 
 func rewriteDateCommitSelected(commit rewriteDateCommit, opts rewriteDatesOptions) bool {
-	return opts.bounds.selectsCurrentAuthorDate(commit)
+	return opts.selection.selects(commit.authorEpoch, commit.authorEmail)
 }
 
 func planRewriteDateCandidates(candidates []dateCandidate, opts rewriteDatesOptions) (rewriteDatePlan, error) {
@@ -2314,7 +2316,7 @@ func renderRewriteDatePlan(a *app, plan rewriteDatePlan, opts rewriteDatesOption
 		{key: "Median commits/day", value: fmt.Sprintf("%d", medianLoad)},
 		{key: "P90 commits/day", value: fmt.Sprintf("%d", p90Load)},
 		{key: "Maximum commits/day", value: fmt.Sprintf("%d", maxLoad)},
-		{key: "Filters", value: rewriteDateFilterDescription(opts)},
+		{key: "Commit filter", value: opts.selection.description()},
 		{key: "Frequency", value: fmt.Sprintf("%s (%s)", plan.profile.frequencyName, plan.profile.frequencyDescription)},
 		{key: "Spread", value: fmt.Sprintf("%s (%s)", plan.profile.spreadName, plan.profile.spreadDescription)},
 		{key: "Time window", value: rewriteDateTimeWindowDescription(opts)},
@@ -2359,10 +2361,6 @@ func plannedDailyLoadStats(candidates []dateCandidate, tzOffset string) (int, in
 	median := counts[(len(counts)-1)/2]
 	p90 := counts[int(math.Ceil(float64(len(counts))*0.90))-1]
 	return median, p90, counts[len(counts)-1]
-}
-
-func rewriteDateFilterDescription(opts rewriteDatesOptions) string {
-	return currentRewriteDateBoundsDescription(opts.bounds)
 }
 
 func rewriteDateTimeWindowDescription(opts rewriteDatesOptions) string {

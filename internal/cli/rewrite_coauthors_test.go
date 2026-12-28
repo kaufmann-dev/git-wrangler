@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -25,7 +26,7 @@ func TestRewriteCoauthorsAddGuidedCollectsIdentity(t *testing.T) {
 		},
 	}
 	var stdout, stderr bytes.Buffer
-	input := "\nGuided User <guided@example.test>\ny\n\n\n"
+	input := "\nGuided User <guided@example.test>\ny\n\n\n\n"
 	err := executeInteractive(t, context.Background(), runner, []string{
 		"rewrite-coauthors", "add", "--guided", "--yes",
 	}, strings.NewReader(input), &stdout, &stderr)
@@ -135,7 +136,7 @@ func TestRewriteCoauthorsHistoryAndSharedBaselineRollback(t *testing.T) {
 	if strings.Contains(messages[1], "extra@example.test") || !strings.Contains(messages[2], "Co-authored-by: Extra Person <extra@example.test>") {
 		t.Fatalf("generated exclusion/date bound failed: %#v", messages)
 	}
-	if !strings.Contains(stderr, "Skipped generated commits") || !strings.Contains(stderr, "Skipped generated commits   1") {
+	if !regexp.MustCompile(`Skipped generated commits +1\n`).MatchString(stderr) {
 		t.Fatalf("preview missing generated skip count:\n%s", stderr)
 	}
 

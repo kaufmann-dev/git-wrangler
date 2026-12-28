@@ -16,7 +16,7 @@ type rewriteCommitsOptions struct {
 	fetch            fetchOptions
 	confirmation     confirmationOptions
 	ai               aiRequestOptions
-	bounds           currentRewriteDateBounds
+	selection        rewriteSelection
 	batchSize        int
 	skipConventional bool
 	requireScope     bool
@@ -24,7 +24,7 @@ type rewriteCommitsOptions struct {
 }
 
 func rewriteCommitsOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteCommitsOptions, bool) {
-	boundOpts, err := rewriteBoundOptionsFromCommand(cmd)
+	selection, err := rewriteSelectionFromCommand(cmd)
 	if err != nil {
 		a.plainErrorf("%s", err.Error())
 		return rewriteCommitsOptions{}, false
@@ -34,7 +34,7 @@ func rewriteCommitsOptionsFromCommand(a *app, cmd *cobra.Command) (rewriteCommit
 		fetch:            fetchOptionsFromCommand(cmd),
 		confirmation:     confirmationOptionsFromCommand(cmd),
 		ai:               aiRequestOptionsFromCommand(cmd),
-		bounds:           boundOpts.bounds,
+		selection:        selection,
 		batchSize:        intFlagValue(cmd, "batch-size"),
 		skipConventional: boolFlagValue(cmd, "skip-conventional"),
 		requireScope:     boolFlagValue(cmd, "require-scope"),
@@ -87,7 +87,7 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 	if !refreshOriginForRewriteOptions(a, opts.fetch, repos) {
 		return 1
 	}
-	aiRepos, ok := rewriteCommitAIRepositories(a, repos, opts.bounds)
+	aiRepos, ok := rewriteCommitAIRepositories(a, repos, opts.selection)
 	if !ok {
 		return 1
 	}
@@ -117,6 +117,7 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 		RequireScope:     opts.requireScope,
 		Body:             opts.ai.body,
 		RemoveCoauthors:  opts.removeCoauthors,
+		Filter:           opts.selection.description(),
 		WorkDir:          workDir,
 		Git:              a.git,
 		Progress: func(event ai.ProgressEvent) {
@@ -185,16 +186,16 @@ func runRewriteCommits(a *app, cmd *cobra.Command, args []string) int {
 	return applyAIPlan(a, plan, filterCmd, unchanged)
 }
 
-func rewriteCommitAIRepositories(a *app, repos []repo, bounds currentRewriteDateBounds) ([]ai.Repository, bool) {
-	if !bounds.enabled() {
+func rewriteCommitAIRepositories(a *app, repos []repo, selection rewriteSelection) ([]ai.Repository, bool) {
+	if !selection.enabled() {
 		aiRepos := make([]ai.Repository, 0, len(repos))
 		for _, r := range repos {
 			aiRepos = append(aiRepos, ai.Repository{Dir: r.dir, Name: r.display, GitDir: r.gitDir})
 		}
 		return aiRepos, true
 	}
-	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Selecting commits by current author date", len(repos)), func(r repo) currentRewriteDateSelectionScan {
-		return scanCurrentRewriteDateSelection(a, r, bounds)
+	scans := parallelReposProgress(a.ctx, repos, newProgress(a, "Selecting commits", len(repos)), func(r repo) rewriteSelectionScan {
+		return scanRewriteSelection(a, r, selection)
 	})
 	if interrupted(a) {
 		return nil, false
@@ -212,7 +213,7 @@ func rewriteCommitAIRepositories(a *app, repos []repo, bounds currentRewriteDate
 			Dir:            scan.repo.dir,
 			Name:           scan.repo.display,
 			GitDir:         scan.repo.gitDir,
-			SelectedHashes: selectedRewriteDateHashSet(scan.commits, scan.selected),
+			SelectedHashes: selectedCommitHashSet(scan.commits, scan.selected),
 		})
 	}
 	return aiRepos, true

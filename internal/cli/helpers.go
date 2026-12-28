@@ -64,15 +64,25 @@ func findGitRepositories(a *app, root string) ([]repo, error) {
 	return result, nil
 }
 
-func resolveRepositoryTargets(a *app, repoName string) ([]repo, error) {
-	if repoName == "" {
+// resolveRepositoryTargets returns the named repositories, or every repository
+// below the current directory when none is named.
+func resolveRepositoryTargets(a *app, names []string) ([]repo, error) {
+	if len(names) == 0 {
 		return findGitRepositories(a, ".")
 	}
-	r, err := repos.ResolveExact(repoName)
-	if err != nil {
-		return nil, err
+	targets := make([]repo, 0, len(names))
+	seen := map[string]bool{}
+	for _, name := range names {
+		r, err := repos.ResolveExact(name)
+		if err != nil {
+			return nil, err
+		}
+		if path := repos.CanonicalPath(r.Dir); !seen[path] {
+			seen[path] = true
+			targets = append(targets, repo{gitDir: r.GitDir, dir: r.Dir, display: r.Display})
+		}
 	}
-	return []repo{{gitDir: r.GitDir, dir: r.Dir, display: r.Display}}, nil
+	return targets, nil
 }
 
 // selectRepositories loads the repositories a command works on. When the list

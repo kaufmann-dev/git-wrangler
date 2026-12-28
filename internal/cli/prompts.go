@@ -543,6 +543,9 @@ func displayGuidedValue(value string) string {
 	if value == "" || value == "[]" {
 		return "<unset>"
 	}
+	if list, ok := strings.CutPrefix(value, "["); ok {
+		return strings.TrimSuffix(list, "]")
+	}
 	return value
 }
 
@@ -555,8 +558,9 @@ func guidedSummaryPrompts(spec guidedSpec) []guidedPrompt {
 
 func rewriteDatesGuidedSummaryPrompts() []guidedPrompt {
 	return []guidedPrompt{
-		guidedString("repo", "Repository"),
+		guidedRepeatable("repo", "Repositories"),
 		guidedBool("no-fetch", "Skip origin fetch"),
+		guidedRepeatable("author", "Author emails"),
 		guidedString("rewrite-after", "Current author date on or after"),
 		guidedString("rewrite-before", "Current author date before"),
 		guidedString("start-date", "Target start date"),
@@ -571,7 +575,7 @@ func rewriteDatesGuidedSummaryPrompts() []guidedPrompt {
 }
 
 func guidePush(a *app, cmd *cobra.Command) error {
-	if err := applyGuidedPrompt(a, cmd, guidedString("repo", "Repository")); err != nil {
+	if err := applyGuidedPrompt(a, cmd, guidedRepeatable("repo", "Repositories")); err != nil {
 		return err
 	}
 	current := "normal"
@@ -614,7 +618,7 @@ func guideClone(a *app, cmd *cobra.Command) error {
 }
 
 func guideLicense(a *app, cmd *cobra.Command) error {
-	if err := applyGuidedPrompt(a, cmd, guidedString("repo", "Repository")); err != nil {
+	if err := applyGuidedPrompt(a, cmd, guidedRepeatable("repo", "Repositories")); err != nil {
 		return err
 	}
 	if err := applyGuidedPrompt(a, cmd, guidedEnum("type", "License type", supportedLicenseIDs()...)); err != nil {
@@ -643,12 +647,13 @@ func guideRewriteDates(a *app, cmd *cobra.Command) error {
 	if _, ok := rewriteDatesOptionsFromCommand(a, cmd); !ok {
 		return exitError{code: 1}
 	}
-	for _, prompt := range []guidedPrompt{guidedString("repo", "Repository"), guidedBool("no-fetch", "Skip origin fetch")} {
+	for _, prompt := range []guidedPrompt{guidedRepeatable("repo", "Repositories"), guidedBool("no-fetch", "Skip origin fetch")} {
 		if err := applyGuidedPrompt(a, cmd, prompt); err != nil {
 			return err
 		}
 	}
 	for _, prompt := range []guidedPrompt{
+		guidedRepeatable("author", "Author emails"),
 		guidedString("rewrite-after", "Current author date on or after"),
 		guidedString("rewrite-before", "Current author date before"),
 		guidedEnum("target-range", "Target range mode", "explicit dates", "last N days"),

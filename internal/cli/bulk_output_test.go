@@ -703,7 +703,7 @@ func fakeRewriteAuthorHash(dir string) string {
 }
 
 func fakeRewriteAuthorLog(hash string) string {
-	return hash + "\x00\x00" + "1700000000\x002023-11-14 22:13:20 +0000\x001700000000\x002023-11-14 22:13:20 +0000\x00N\x1e"
+	return hash + "\x00\x00" + "1700000000\x002023-11-14 22:13:20 +0000\x001700000000\x002023-11-14 22:13:20 +0000\x00N\x00dev@example.test\x1e"
 }
 
 func fakeRewriteAuthorCatFile(hash string) string {

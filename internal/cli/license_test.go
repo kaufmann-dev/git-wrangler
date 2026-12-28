@@ -278,7 +278,7 @@ func TestLicenseRemoveGuidedPromptsForRepository(t *testing.T) {
 	if err != nil {
 		t.Fatalf("guided license removal returned error: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "Repository:") || !strings.Contains(stderr.String(), "Selected configuration") {
+	if !strings.Contains(stderr.String(), "Repositories (comma-separated)") || !strings.Contains(stderr.String(), "Repositories: "+repoDir+"\n") || !strings.Contains(stderr.String(), "Selected configuration") {
 		t.Fatalf("guided removal did not prompt and summarize repository:\n%s", stderr.String())
 	}
 	if _, statErr := os.Stat(filepath.Join(repoDir, "LICENSE")); !os.IsNotExist(statErr) {
