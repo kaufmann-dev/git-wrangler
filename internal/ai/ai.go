@@ -1989,7 +1989,8 @@ func (plan *Plan) Samples() []string {
 			if len(samples) == 12 {
 				return samples
 			}
-			samples = append(samples, fmt.Sprintf("  %s %s: %s", repo.Name, shortHash(change.Hash, 8), change.New))
+			message := strings.ReplaceAll(strings.ReplaceAll(change.New, "\n\n", "\n"), "\n", "\n    ")
+			samples = append(samples, fmt.Sprintf("  %s %s: %s", repo.Name, shortHash(change.Hash, 8), message))
 		}
 	}
 	return samples

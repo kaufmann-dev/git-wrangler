@@ -2206,3 +2206,11 @@ func TestBuildContextIncludesFilesWithNonASCIINames(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanSamplesIndentBodiesAndTrailers(t *testing.T) {
+	plan := &Plan{Repos: []RepoPlan{{Name: "api", Changes: []MessageChange{{Hash: "0123456789abcdef", New: "fix: subject\n\nWhy.\n\nReviewed-by: R <r@example.test>"}}}}}
+	got := strings.Join(plan.Samples(), "\n")
+	if want := "  api 01234567: fix: subject\n    Why.\n    Reviewed-by: R <r@example.test>"; got != want {
+		t.Fatalf("samples = %q, want %q", got, want)
+	}
+}
