@@ -253,7 +253,7 @@ func TestFetchRunsOriginFetchAndCountsFailures(t *testing.T) {
 			}
 			switch filepath.Base(dir) {
 			case "failed":
-				return "fatal: 'origin' does not appear to be a git repository", "", errors.New("fetch failed")
+				return "", "fatal: bad object refs/heads/main", errors.New("fetch failed")
 			case "fetched":
 				return "", "From example\n   1111111..2222222  main -> origin/main\n * [new tag] v1 -> v1\n", nil
 			default:

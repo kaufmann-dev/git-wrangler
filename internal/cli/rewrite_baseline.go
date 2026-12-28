@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -141,8 +142,8 @@ func createRewriteBaselineBundle(a *app, dir, bundlePath, captureID string, hash
 	tempRefs := make([]string, 0, len(hashes))
 	for i, hash := range hashes {
 		ref := fmt.Sprintf("refs/git-wrangler/baseline-capture/%s/%06d", captureID, i+1)
-		if _, err := a.git.Capture(a.ctx, dir, nil, "update-ref", ref, hash); err != nil {
-			return err
+		if out, err := a.git.Capture(a.ctx, dir, nil, "update-ref", ref, hash); err != nil {
+			return errors.New(outputOrError(strings.TrimSpace(out), err))
 		}
 		tempRefs = append(tempRefs, ref)
 	}
@@ -152,8 +153,11 @@ func createRewriteBaselineBundle(a *app, dir, bundlePath, captureID string, hash
 		}
 	}()
 	// A pattern instead of the ref names, which exceed the argument limit in large repositories.
-	_, err := a.git.Capture(a.ctx, dir, nil, "bundle", "create", bundlePath, "--glob=refs/git-wrangler/baseline-capture/"+captureID+"/*")
-	return err
+	out, err := a.git.Capture(a.ctx, dir, nil, "bundle", "create", bundlePath, "--glob=refs/git-wrangler/baseline-capture/"+captureID+"/*")
+	if err != nil {
+		return errors.New(outputOrError(strings.TrimSpace(out), err))
+	}
+	return nil
 }
 
 func loadRewriteBaseline(gitDir string) (rewriteBaselineManifest, bool, error) {

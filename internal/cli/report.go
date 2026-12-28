@@ -68,6 +68,7 @@ type reportRow struct {
 type report struct {
 	rows      []reportRow
 	unchanged int
+	noRemote  int // repositories without origin, which cannot fetch, pull, push, or reset
 	warnings  []string
 	fatal     *jsonError
 	dryRun    *bool
@@ -137,6 +138,7 @@ func reportSkipped(a *app, r repo, reason string) {
 }
 
 func reportFailed(a *app, r repo, problem, output string) {
+	output = plainGitOutput(output)
 	renderErrorBlock(a, joinNonEmpty(": ", r.display, problem), output)
 	a.report.set(repoChange{repo: r}, rowFailed, "", joinNonEmpty(": ", problem, strings.TrimSpace(output)))
 }
@@ -149,7 +151,7 @@ const cannotRewrite = "cannot be rewritten"
 // unset.
 func reportRewriteFailure(a *app, r repo, problem, output string, err, restoreErr error) bool {
 	if err != nil {
-		reportFailed(a, r, problem, outputOrError(output, err))
+		reportFailed(a, r, problem, essentialRewriteOutput(outputOrError(output, err)))
 	}
 	if restoreErr != nil {
 		reportFailed(a, r, "origin could not be restored after the rewrite", restoreErr.Error())
@@ -191,6 +193,7 @@ func finishReportCounts(a *app, unchangedLabel string, changed ...summaryCount) 
 		if unchangedLabel != "" {
 			counts = append(counts, summaryCount{label: unchangedLabel, value: a.report.unchanged, color: a.ui.Muted})
 		}
+		counts = append(counts, summaryCount{label: "no remote", value: a.report.noRemote, color: a.ui.Muted, hideZero: true})
 		skipped := summaryCount{label: "skipped", value: a.report.count(rowSkipped), color: a.ui.Yellow, hideZero: true}
 		renderSummary(a, append(counts, skipped, summaryCount{label: "failed", value: a.report.count(rowFailed), color: a.ui.Red})...)
 	}
@@ -258,6 +261,7 @@ func (a *app) writeReport(code int) int {
 		"changed":   rep.count(rowChanged),
 		"planned":   rep.count(rowPlanned),
 		"unchanged": rep.unchanged,
+		"noRemote":  rep.noRemote,
 		"skipped":   rep.count(rowSkipped),
 		"failed":    rep.count(rowFailed),
 	}}

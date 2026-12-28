@@ -52,7 +52,7 @@ func runInfo(a *app, cmd *cobra.Command, args []string) int {
 	failed := 0
 	results := parallelReposProgress(a.ctx, repos, newProgress(a, "Inspecting repositories", len(repos)), func(r repo) infoResult {
 		if failure, ok := fetchFailures[r.dir]; ok {
-			return infoErrorResult(r, "could not fetch origin", fmt.Errorf("%s", fetchFailureMessage(failure)))
+			return infoErrorResult(r, "", fmt.Errorf("%s", fetchFailureMessage(a, failure)))
 		}
 		return collectInfo(a, r)
 	})
@@ -62,7 +62,7 @@ func runInfo(a *app, cmd *cobra.Command, args []string) int {
 	for _, result := range results {
 		fmt.Fprint(a.stdout, result.stdout)
 		if result.failed {
-			renderErrorBlock(a, result.repo.display+": "+result.errLabel, result.err.Error())
+			renderErrorBlock(a, joinNonEmpty(": ", result.repo.display, result.errLabel), result.err.Error())
 			statusCode = 1
 			failed++
 		}
@@ -109,7 +109,7 @@ func runInfoJSON(a *app, opts infoOptions) int {
 	results := parallelRepos(a.ctx, repos, func(r repo) infoJSONRepo {
 		row := infoJSONRepo{Name: r.display, Path: r.dir, HasLicense: fileExists(filepath.Join(r.dir, "LICENSE"))}
 		if failure, ok := fetchFailures[r.dir]; ok {
-			row.Error = &jsonError{Message: fetchFailureMessage(failure)}
+			row.Error = &jsonError{Message: fetchFailureMessage(a, failure)}
 			return row
 		}
 		status, err := a.git.StatusPorcelain(a.ctx, r.dir)

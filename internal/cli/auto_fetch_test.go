@@ -498,6 +498,8 @@ func TestResetRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 					return "HEAD\n", "", nil
 				}
 				return "main\n", "", nil
+			case joined == "remote get-url origin":
+				return "https://example.com/repo.git\n", "", nil
 			case joined == "fetch --prune origin" && repoName == "a-slow":
 				time.Sleep(30 * time.Millisecond)
 			case joined == "rev-list --count main..origin/main" && repoName != "c-current":
@@ -516,7 +518,7 @@ func TestResetRunsConcurrentlyAndPreservesOutputOrder(t *testing.T) {
 		t.Fatalf("preview order = %v:\n%s", names, stdout.String())
 	}
 	want := "OK a-slow: reset main to origin/main\nOK b-fast: reset main to origin/main\nSummary: 2 reset, 1 up to date, 1 skipped, 0 failed\n"
-	if !strings.HasSuffix(stdout.String(), want) || !strings.Contains(stdout.String(), "SKIP d-detached: detached HEAD\n") {
+	if !strings.HasSuffix(stdout.String(), want) || !strings.Contains(stdout.String(), "SKIP d-detached: no branch is checked out (detached HEAD)\n") {
 		t.Fatalf("stdout = %q, want suffix %q", stdout.String(), want)
 	}
 }

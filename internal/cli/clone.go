@@ -136,7 +136,7 @@ func runClone(a *app, cmd *cobra.Command, args []string) int {
 	for _, result := range results {
 		switch {
 		case result.err != nil:
-			reportFailed(a, result.repo, "clone failed", outputOrError(result.output, result.err))
+			reportFailed(a, result.repo, "clone failed", essentialRemoteOutput(outputOrError(result.output, result.err)))
 		case result.present:
 			reportUnchanged(a, 1)
 		default:

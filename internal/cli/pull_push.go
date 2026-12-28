@@ -57,26 +57,8 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 	if len(repos) == 0 {
 		return code
 	}
-	type pullResult struct {
-		repo    repo
-		out     string
-		err     error
-		changed bool
-		commits int
-	}
 	results := parallelRemoteProgress(a.ctx, repos, newProgress(a, "Pulling repositories", len(repos)), func(r repo) pullResult {
-		pullArgs := []string{"pull"}
-		if opts.rebase {
-			pullArgs = append(pullArgs, "--rebase")
-		}
-		// Git words "nothing to pull" differently for merges and rebases, so
-		// compare HEAD instead of reading its message.
-		before := headCommit(a, r.dir)
-		out, err := captureRemoteGit(a, r.dir, pullArgs...)
-		if err != nil || headCommit(a, r.dir) == before {
-			return pullResult{repo: r, out: out, err: err}
-		}
-		return pullResult{repo: r, changed: true, commits: rangeCommitCount(a, r.dir, before+"..@{upstream}")}
+		return pullRepository(a, r, opts.rebase)
 	})
 	if interrupted(a) {
 		return 1
@@ -96,6 +78,37 @@ func runPull(a *app, cmd *cobra.Command, args []string) int {
 		}
 	}
 	return finishReport(a, "updated", "up to date")
+}
+
+type pullResult struct {
+	repo    repo
+	out     string
+	err     error
+	changed bool
+	commits int
+}
+
+func pullRepository(a *app, r repo, rebase bool) pullResult {
+	args := []string{"pull"}
+	if rebase {
+		args = append(args, "--rebase")
+	}
+	// Git words "nothing to pull" differently for merges and rebases, so
+	// compare HEAD instead of reading its message.
+	before := headCommit(a, r.dir)
+	upstream := "@{upstream}"
+	out, err := captureRemoteGit(a, r.dir, args...)
+	if err != nil && strings.Contains(out, gitNoTracking) && originURL(a, r.dir) != "" {
+		// push does not link a new branch to origin, so use the branch of the
+		// same name, like push and status do.
+		branch := currentBranch(a, r.dir)
+		upstream = "origin/" + branch
+		out, err = captureRemoteGit(a, r.dir, append(args, "origin", branch)...)
+	}
+	if err != nil || headCommit(a, r.dir) == before {
+		return pullResult{repo: r, out: out, err: err}
+	}
+	return pullResult{repo: r, changed: true, commits: rangeCommitCount(a, r.dir, before+".."+upstream)}
 }
 
 func headCommit(a *app, dir string) string {
@@ -218,7 +231,7 @@ func runPush(a *app, cmd *cobra.Command, args []string) int {
 		change := repoChange{repo: result.repo, commits: result.commits}
 		switch {
 		case result.err != nil:
-			reportRemoteGitFailure(a, result.repo, "push", readablePushOutput(result.out), result.err)
+			reportRemoteGitFailure(a, result.repo, "push", result.out, result.err)
 		case result.upToDate:
 			reportUnchanged(a, 1)
 		case dryRun:
@@ -277,25 +290,4 @@ func describePush(a *app, dir, output string) pushDescription {
 		return pushDescription{verb: "push", target: "to " + branch}
 	}
 	return pushDescription{verb: "push"}
-}
-
-// readablePushOutput drops the machine-readable parts of a failed porcelain push.
-// Git advises to pull when origin has unknown commits, which would merge the old
-// history back after a rewrite, so that advice is replaced.
-func readablePushOutput(output string) string {
-	unknownCommits := strings.Contains(output, "(remote ref updated since checkout)")
-	lines := []string{}
-	for _, line := range splitLines(output) {
-		if line == "Done" || (unknownCommits && strings.HasPrefix(line, "hint:")) {
-			continue
-		}
-		lines = append(lines, strings.ReplaceAll(line, "\t", " "))
-	}
-	if unknownCommits {
-		lines = append(lines,
-			"origin has commits that this branch never contained. A force push would delete them.",
-			"To keep them, run git-wrangler rollback-rewrites, then git-wrangler pull, and rewrite again.",
-			"To delete them, use --force-unsafe.")
-	}
-	return strings.Join(lines, "\n")
 }

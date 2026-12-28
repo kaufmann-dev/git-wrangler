@@ -351,7 +351,7 @@ func TestResetSkipsBranchWithoutRemoteCounterpart(t *testing.T) {
 	commitFileForTest(t, local, "a.txt", "a\n")
 
 	stdout, stderr, err := runRealCLIForTest([]string{"reset", "--repo", local, "--yes"})
-	if err != nil || !strings.Contains(stdout, "has no remote counterpart") {
+	if err != nil || !strings.Contains(stdout, "branch 'only-local' is not on origin") {
 		t.Fatalf("reset did not skip: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
 }

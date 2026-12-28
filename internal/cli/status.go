@@ -52,23 +52,24 @@ func runStatus(a *app, cmd *cobra.Command, args []string) int {
 	var failedRows, attentionRows, cleanRows [][]string
 
 	type statusResult struct {
-		repo repo
-		row  statusTableRow
-		err  error
+		repo    repo
+		row     statusTableRow
+		problem string
+		err     error
 	}
 	results := parallelReposProgress(a.ctx, repos, newProgress(a, "Checking status", len(repos)), func(r repo) statusResult {
 		if failure, ok := fetchFailures[r.dir]; ok {
-			return statusResult{repo: r, err: fmt.Errorf("%s", fetchFailureMessage(failure))}
+			return statusResult{repo: r, err: fmt.Errorf("%s", fetchFailureMessage(a, failure))}
 		}
 		row, err := statusRow(a, r)
-		return statusResult{repo: r, row: row, err: err}
+		return statusResult{repo: r, row: row, problem: "could not inspect status", err: err}
 	})
 	if interrupted(a) {
 		return 1
 	}
 	for _, result := range results {
 		if result.err != nil {
-			renderErrorBlock(a, fmt.Sprintf("%s: could not inspect status", result.repo.display), result.err.Error())
+			renderErrorBlock(a, joinNonEmpty(": ", result.repo.display, result.problem), result.err.Error())
 			failedRows = append(failedRows, []string{result.repo.display, a.ui.Red + "ERROR" + a.ui.Reset, "failed"})
 			status = 1
 			totalFailed++
@@ -131,7 +132,7 @@ func runStatusJSON(a *app, opts statusOptions) int {
 	for _, r := range repos {
 		row := statusJSONRepo{Name: r.display, Path: r.dir, State: "error", Tracking: "failed"}
 		if failure, ok := fetchFailures[r.dir]; ok {
-			row.Error = &jsonError{Message: fetchFailureMessage(failure)}
+			row.Error = &jsonError{Message: fetchFailureMessage(a, failure)}
 			summary["failed"]++
 			rows = append(rows, row)
 			continue

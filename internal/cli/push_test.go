@@ -60,7 +60,7 @@ func TestForcePushKeepsRemoteCommitsTheBranchNeverContained(t *testing.T) {
 	runGitForTest(t, clone, "commit", "--amend", "--allow-empty", "--quiet", "-m", "rewritten again")
 	stdout, stderr, err = push()
 	assertExitCode(t, err, 1)
-	for _, want := range []string{"ERROR repo: git push failed", "would delete them", "rollback-rewrites", "Summary: 0 pushed"} {
+	for _, want := range []string{"ERROR repo: origin has commits that this branch never contained", "would delete them", "rollback-rewrites", "Summary: 0 pushed"} {
 		if !strings.Contains(stdout+stderr, want) {
 			t.Fatalf("missing %q:\nstdout: %s\nstderr: %s", want, stdout, stderr)
 		}

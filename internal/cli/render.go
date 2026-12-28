@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kaufmann-dev/git-wrangler/internal/ui"
@@ -123,16 +125,65 @@ func statusStyle(theme ui.Theme, state statusState) (string, string) {
 	}
 }
 
+// renderErrorBlock adds a single line of details to the subject and prints more
+// lines below it.
 func renderErrorBlock(a *app, subject, output string) {
-	renderStatusLine(a, a.stderr, statusError, subject, "")
 	output = strings.TrimRight(output, "\n")
-	if output == "" {
+	if !strings.Contains(output, "\n") {
+		renderStatusLine(a, a.stderr, statusError, subject, strings.TrimSpace(output))
 		return
 	}
+	renderStatusLine(a, a.stderr, statusError, subject, "")
 	for _, line := range strings.Split(output, "\n") {
 		fmt.Fprintf(a.stderr, "  %s\n", line)
 	}
 	fmt.Fprintln(a.stderr)
+}
+
+var gitLockRe = regexp.MustCompile(`Unable to create '([^']+\.lock)': File exists`)
+
+// plainGitOutput replaces two long explanations of Git by one line and removes
+// its hints, which suggest Git commands for a single repository.
+func plainGitOutput(output string) string {
+	if match := gitLockRe.FindStringSubmatch(output); match != nil {
+		return "another Git process is working in this repository; if none is running, delete " + match[1]
+	}
+	if strings.Contains(output, "Please tell me who you are") {
+		return "Git does not know your name and email; set them with git config --global user.name and user.email"
+	}
+	lines := strings.Split(output, "\n")
+	kept := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return strings.HasPrefix(line, "hint:") })
+	if strings.TrimSpace(strings.Join(kept, "")) == "" {
+		return output
+	}
+	return strings.Join(kept, "\n")
+}
+
+// essentialRewriteOutput drops the progress of git-filter-repo and the Python
+// traceback it prints after the real error. It never drops everything.
+func essentialRewriteOutput(output string) string {
+	lines := []string{}
+	exception := ""
+	inTraceback := false
+	for _, line := range strings.FieldsFunc(output, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		switch {
+		case strings.HasPrefix(line, "Traceback (most recent call last)"):
+			inTraceback = true
+		case inTraceback && !strings.HasPrefix(line, " "):
+			inTraceback = false
+			exception = line
+		case inTraceback, strings.TrimSpace(line) == "", strings.HasPrefix(line, "Parsed "), strings.HasPrefix(line, "HEAD is now at "), strings.HasSuffix(line, "see above."):
+		default:
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 && exception != "" {
+		return exception
+	}
+	if len(lines) == 0 {
+		return output
+	}
+	return strings.Join(lines, "\n")
 }
 
 func outputOrError(output string, err error) string {

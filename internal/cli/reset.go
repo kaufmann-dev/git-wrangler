@@ -37,6 +37,12 @@ func runReset(a *app, cmd *cobra.Command, args []string) int {
 	applies := []resetScan{}
 	for _, scan := range scans {
 		switch {
+		case scan.noRemote:
+			a.report.noRemote++
+		case scan.noCommits:
+			reportUnchanged(a, 1)
+		case scan.fetchErr != nil:
+			reportRemoteGitFailure(a, scan.repo, "fetch", scan.detail, scan.fetchErr)
 		case scan.failure != "":
 			reportFailed(a, scan.repo, scan.failure, scan.detail)
 		case scan.skipReason != "":
@@ -105,6 +111,9 @@ type resetScan struct {
 	skipReason string
 	failure    string
 	detail     string
+	fetchErr   error
+	noRemote   bool
+	noCommits  bool
 }
 
 func scanReset(a *app, r repo) resetScan {
@@ -113,17 +122,23 @@ func scanReset(a *app, r repo) resetScan {
 	}
 	branchOut, err := a.git.CurrentBranch(a.ctx, r.dir)
 	if err != nil {
+		if unborn := currentBranch(a, r.dir); unborn != "" {
+			if a.git.VerifyRef(a.ctx, r.dir, "origin/"+unborn) {
+				return resetScan{repo: r, skipReason: "no commits yet; run git-wrangler pull --repo " + shellWord(r.dir)}
+			}
+			return resetScan{repo: r, noRemote: originURL(a, r.dir) == "", noCommits: true}
+		}
 		return fail("could not determine current branch", err.Error())
 	}
 	branch := strings.TrimSpace(branchOut)
 	if branch == "HEAD" {
-		return resetScan{repo: r, skipReason: "detached HEAD"}
+		return resetScan{repo: r, skipReason: detachedHead, noRemote: originURL(a, r.dir) == ""}
 	}
 	if out, err := captureRemoteGitWithRetry(a, r.dir, "fetch", "--prune", "origin"); err != nil {
-		return fail("fetch failed", outputOrError(out, err))
+		return resetScan{repo: r, detail: out, fetchErr: err}
 	}
 	if !a.git.VerifyRef(a.ctx, r.dir, "origin/"+branch) {
-		return resetScan{repo: r, skipReason: "branch '" + branch + "' has no remote counterpart"}
+		return resetScan{repo: r, skipReason: notOnOrigin(branch)}
 	}
 	ahead, err := a.git.Stdout(a.ctx, r.dir, nil, "rev-list", "--count", "origin/"+branch+".."+branch)
 	if err != nil {

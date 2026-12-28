@@ -25,8 +25,9 @@ func refreshFailuresByDir(a *app, results []originRefreshResult) map[string]orig
 	return failures
 }
 
-func fetchFailureMessage(result originRefreshResult) string {
-	return remoteGitFailureMessage("fetch", result.out, result.err)
+func fetchFailureMessage(a *app, result originRefreshResult) string {
+	failure := explainRemoteFailure(a, result.repo, "fetch", result.out, result.err)
+	return joinNonEmpty(": ", failure.problem, failure.output)
 }
 
 func refreshOriginForRewriteOptions(a *app, opts fetchOptions, repos []repo) bool {

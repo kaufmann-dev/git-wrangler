@@ -104,7 +104,7 @@ func runReview(a *app, cmd *cobra.Command, args []string) int {
 			record(e)
 		}
 		if failure, ok := failures[r.dir]; ok {
-			record(fmt.Errorf("%s", fetchFailureMessage(failure)))
+			record(fmt.Errorf("%s", fetchFailureMessage(a, failure)))
 			return row
 		}
 		row.Comparison, e = a.git.CompareOrigin(a.ctx, r.dir)

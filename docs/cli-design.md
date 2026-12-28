@@ -31,7 +31,9 @@ Stderr is for progress, prompts, warnings, errors, and captured subprocess failu
 
 JSON mode writes exactly one JSON document to stdout, also for errors, and nothing to stderr. See [JSON](#json).
 
-Per-repository error blocks must include actionable detail when available. For subprocess failures, render captured stdout/stderr first; if the subprocess produced no output, render the underlying error text instead of only the generic failure subject.
+An error names the repository, says in plain words what happened, and gives the next step, on one line if possible: `ERROR api: you and origin both have new commits; run git-wrangler pull --rebase --repo api`.
+
+Never pass on what Git or `git-filter-repo` prints without looking at it. Their messages address somebody who works in one repository by hand, and their advice can do harm: after a history rewrite, "use git pull" merges the old commits back. Translate known failures in `explainRemoteFailure`. For unknown ones, keep the real error message, and drop hints, progress, and Python tracebacks. If the subprocess printed nothing, show the underlying error text.
 
 ## Visual Language
 
@@ -125,22 +127,22 @@ A declined confirmation before mutation is a successful skip/no-op. Print one `S
 
 ## Summaries
 
-Every bulk human command ends with exactly one `Summary:` line on stdout, including failures from earlier phases such as scanning. Use a consistent count order per command. Color numeric/state values, not punctuation, and dim zero counts so that `0 failed` never looks like a failure. Leave out `skipped` when it is 0; always show the other counts. A dry run shows `planned` in place of the first count.
+Every bulk human command ends with exactly one `Summary:` line on stdout, including failures from earlier phases such as scanning. Use a consistent count order per command. Color numeric/state values, not punctuation, and dim zero counts so that `0 failed` never looks like a failure. Leave out `skipped` when it is 0, and also `no remote` except in `status`; always show the other counts. A dry run shows `planned` in place of the first count.
 
 Count orders:
 
 - `status`: clean, dirty, behind, no remote, failed.
 - `activity`: commits, repositories, failed.
-- `pull`: updated, up to date, failed.
-- `fetch`: updated, up to date, failed.
-- `push`: pushed, up to date, skipped, failed.
+- `pull`: updated, up to date, no remote, skipped, failed.
+- `fetch`: updated, up to date, no remote, failed.
+- `push`: pushed, up to date, no remote, skipped, failed.
 - `clone`: cloned, already present, failed.
 - `log`: commits, repositories, failed.
 - `commit`: committed, unchanged, skipped, failed.
 - `fix-gitignore`: updated, unchanged, skipped, failed.
 - `license`: created, overwritten, skipped, failed; `license remove`: removed, unchanged, skipped, failed.
 - `rename-branch`: renamed, unchanged, skipped, failed.
-- `reset`: reset, up to date, skipped, failed.
+- `reset`: reset, up to date, no remote, skipped, failed.
 - `review`: with changes, clean, comparison unavailable, failed.
 - `untrack`: updated, unchanged, skipped, failed.
 - `remove-secrets`: rewritten, clean, skipped, failed.
@@ -165,7 +167,7 @@ Show `Scanning log` progress without fetching. After progress closes, print fall
 
 ### `pull`, `fetch`, and `push`
 
-Show one progress line, then `OK` lines such as `pulled 3 commits`, `2 refs updated`, `pushed 3 commits to main`, `pushed new branch main`, or `force-pushed main`. Repositories that are up to date are only counted. Print failures as error blocks. End with a summary.
+Show one progress line, then `OK` lines such as `pulled 3 commits`, `2 refs updated`, `pushed 3 commits to main`, `pushed new branch main`, or `force-pushed main`. Repositories that are up to date or have no `origin` are only counted. Skip a repository that needs a decision but has no problem: no branch is checked out, its branch is not on origin, or there is nothing to push because it is only behind. Print failures as error blocks. End with a summary.
 
 Detect changes from Git state, not from its wording: `pull` compares HEAD before and after, and `push` reads `--porcelain` flags.
 
